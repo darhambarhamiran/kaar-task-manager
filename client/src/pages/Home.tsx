@@ -1,4 +1,4 @@
-import { startLogin } from "@/const";
+import { apiErrorMessage, startLogin } from "@/const";
 import { trpc } from "@/lib/trpc";
 import {
   Dialog,
@@ -320,11 +320,11 @@ export default function Home() {
   };
   const createMutation = trpc.tasks.create.useMutation({
     onSuccess: () => saveSuccess("کار تازه ثبت شد."),
-    onError: error => toast.error(error.message || "ثبت کار انجام نشد."),
+    onError: error => toast.error(apiErrorMessage(error, "ثبت کار انجام نشد.")),
   });
   const updateMutation = trpc.tasks.update.useMutation({
     onSuccess: () => saveSuccess("تغییرات ذخیره شد."),
-    onError: error => toast.error(error.message || "ذخیرهٔ تغییرات انجام نشد."),
+    onError: error => toast.error(apiErrorMessage(error, "ذخیرهٔ تغییرات انجام نشد.")),
   });
   const deleteMutation = trpc.tasks.delete.useMutation({
     onSuccess: async () => {
@@ -332,7 +332,7 @@ export default function Home() {
       setDeletingTask(null);
       toast.success("کار حذف شد.");
     },
-    onError: error => toast.error(error.message || "حذف کار انجام نشد."),
+    onError: error => toast.error(apiErrorMessage(error, "حذف کار انجام نشد.")),
   });
 
   const allTasks = tasksQuery.data ?? [];
