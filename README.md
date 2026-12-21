@@ -1,14 +1,39 @@
 # Kaar — مدیریت کارها
 
-React / Express / tRPC / Drizzle starter, adapted from the Sandbox web-db-user template.
+Kaar یک وب‌اپ شخصی فارسی و راست‌چین برای ثبت کارها، تعیین اولویت و پیگیری وضعیت آن‌هاست. اطلاعات در پایگاه دادهٔ مدیریت‌شده ذخیره می‌شود و به حساب واردشده تعلق دارد؛ همکاری تیمی، اشتراک‌گذاری و یادآوری در نسخهٔ آغازین وجود ندارد.
 
-- `pnpm dev`: development server; honors `PORT` (default 3000).
-- `pnpm build` / `pnpm start`: build and serve `dist/index.js` and `dist/public/`.
-- `pnpm db:migrate`: apply checked-in migrations. `pnpm db:push`: generate and apply new schema changes.
-- `pnpm check` / `pnpm test`: types and application tests.
+## امکانات نسخهٔ آغازین
 
-Start with the Webdev skill's default-template guide. Platform login, storage, payments and service contracts live in its shared references; read the relevant capability before extending its helper.
+کارها عنوان الزامی، توضیح اختیاری، مهلت اختیاری، اولویت کم/معمولی/زیاد و یکی از وضعیت‌های انجام‌نشده/در حال انجام/انجام‌شده دارند. برنامه امکان ساخت، ویرایش، حذف، فیلتر بر اساس وضعیت و تغییر سریع وضعیت را فراهم می‌کند. ورود با Manus OAuth قالب پروژه انجام می‌شود؛ Kaar گذرواژهٔ مستقلی ذخیره نمی‌کند.
 
-`server/_core/publicConfig.ts` exposes only named public runtime values. Private keys stay server-side. The platform serves managed `/manus-storage/` assets; the application does not register a second proxy.
+## ساختار فنی
 
-Platform configuration is readable and editable through `webdev.config`. Default settings are initial values, not enforced constraints. The agent may modify the files, commands and configuration or follow the flexible guide for another stack.
+رابط با React، TypeScript، Vite و Tailwind ساخته شده؛ API با Express و tRPC است؛ داده‌ها با Drizzle ORM در MySQL مدیریت‌شده نگهداری می‌شوند. منطق مالکیت در سمت سرور اجرا می‌شود و هر عملیات کار با شناسهٔ کاربر احرازشده محدود است. فونت Vazirmatn به‌صورت محلی در پروژه قرار دارد.
+
+- `client/src/pages/Home.tsx`: صفحهٔ فهرست و فرم‌های کار.
+- `server/routers.ts`: قراردادهای API و احراز هویت.
+- `server/tasks.ts`: پرس‌وجوهای داده که به مالک محدودند.
+- `server/taskSchemas.ts`: اعتبارسنجی ورودی‌های API.
+- `drizzle/schema.ts` و `drizzle/*.sql`: مدل داده و مهاجرت‌ها.
+- `requirements.md`: نیازمندی‌ها و معیارهای پذیرش.
+- `architecture.md`: مرزهای معماری و زبان طراحی.
+
+## اجرا و بررسی
+
+در محیط مدیریت‌شدهٔ Manus وابستگی‌ها و تنظیمات سرویس فراهم می‌شوند. فرمان‌های اصلی:
+
+```sh
+pnpm dev       # سرور توسعه، پیش‌فرض پورت 3000
+pnpm check     # بررسی TypeScript
+pnpm test      # تست‌های واحد و تست‌های سازنده
+pnpm build     # ساخت فرانت‌اند و سرور
+pnpm start     # اجرای ساخت production
+```
+
+برای تغییر schema، ابتدا migration بساز و بازبینی کن (`pnpm exec drizzle-kit generate`). مهاجرت‌ها و تست‌های نوشتن باید ابتدا روی پایگاه دادهٔ موقتِ جداشده اجرا شوند؛ `manus-webdev-test run --empty-db --setup "pnpm db:migrate" -- pnpm test` این کار را برای تست‌ها انجام می‌دهد. سپس `pnpm db:migrate` مهاجرت‌های تأییدشده را روی دیتابیس مدیریت‌شدهٔ پروژه اعمال می‌کند. دیتابیس توسعه و انتشار مشترک است؛ از اجرای عملیات مخرب یا آزمون نوشتن مستقیم روی آن خودداری کن.
+
+## امنیت و محدودیت‌های شناخته‌شده
+
+عملیات کارها نیازمند نشست معتبرند و رکوردها به مالک محدود می‌شوند. لاگین ساختگی یا bypass توسعه وجود ندارد. با این حال، این پیاده‌سازی جای بازبینی مستقل امنیتی پیش از انتشار عمومی را نمی‌گیرد. پشتیبان‌گیری/بازیابی برنامه‌ای، ورود مستقل با ایمیل/گذرواژه، اعلان، همگام‌سازی آفلاین و CI خودکار هنوز پیاده‌سازی نشده‌اند. تا زمانی که کاربر درخواست نکند، برنامه منتشر یا عمومی نمی‌شود.
+
+مهلت در دیتابیس به‌شکل تاریخ تقویمی `YYYY-MM-DD` نگهداری و در رابط با قالب فارسی نمایش داده می‌شود؛ منطقهٔ زمانی نباید روز مهلت را تغییر دهد.
