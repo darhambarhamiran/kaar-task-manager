@@ -29,10 +29,10 @@ export const loginError = () => {
 };
 
 const LOGIN_ERROR_MESSAGES: Record<string, string> = {
-  access_denied: "Sign-in was cancelled.",
-  provider_disabled: "This sign-in method is not available on this site.",
-  server_error: "Sign-in failed. Please try again.",
-  open_in_new_tab: "This sign-in can't open inside this preview. Open the preview in a new tab and sign in there.",
+  access_denied: "ورود لغو شد.",
+  provider_disabled: "این روش ورود در این برنامه فعال نیست.",
+  server_error: "ورود انجام نشد. دوباره تلاش کن.",
+  open_in_new_tab: "این ورود داخل پیش‌نمایش باز نمی‌شود. پیش‌نمایش را در تب جدید باز کن و آن‌جا وارد شو.",
 };
 
 // What to tell the visitor about that reason, or null when no sign-in failed.
@@ -40,6 +40,18 @@ const LOGIN_ERROR_MESSAGES: Record<string, string> = {
 export const loginErrorMessage = () => {
   const reason = loginError();
   return reason ? LOGIN_ERROR_MESSAGES[Object.hasOwn(LOGIN_ERROR_MESSAGES, reason) ? reason : "server_error"] : null;
+};
+
+// Persian text for a failed API call: known error codes get a clear sentence,
+// unexpected ones keep the server's own (already user-safe) message.
+export const apiErrorMessage = (error: unknown, fallback: string): string => {
+  const candidate = error as { message?: unknown; data?: { code?: unknown } } | null | undefined;
+  const code = typeof candidate?.data?.code === "string" ? candidate.data.code : undefined;
+  if (code === "UNAUTHORIZED") return "ابتدا وارد حساب شو.";
+  if (code === "SERVICE_UNAVAILABLE") return "سرویس فعلاً در دسترس نیست. کمی بعد دوباره تلاش کن.";
+  if (code === "INTERNAL_SERVER_ERROR") return "یک خطای غیرمنتظره پیش آمد. دوباره تلاش کن.";
+  const message = typeof candidate?.message === "string" ? candidate.message : undefined;
+  return message && message.trim().length > 0 ? message : fallback;
 };
 
 // Google, Microsoft and GitHub refuse to show their sign-in page inside a
