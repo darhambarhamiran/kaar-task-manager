@@ -29,6 +29,7 @@ function createDb(uri: string) {
     maxIdle: 5,
     idleTimeout: IDLE_TIMEOUT_MS,
   });
+  _pool = pool;
 
   // Retry a read once on another connection when its connection was lost.
   // Writes are not retried: a lost connection cannot tell whether they applied.
@@ -49,6 +50,8 @@ function createDb(uri: string) {
 }
 
 let _db: ReturnType<typeof createDb> | null = null;
+// Raw pool handle, kept only for closeDb() on graceful shutdown.
+let _pool: mysql.Pool | null = null;
 
 // Lazily create the drizzle instance so local tooling can run without a DB.
 export async function getDb() {
@@ -61,6 +64,15 @@ export async function getDb() {
     }
   }
   return _db;
+}
+
+// Closes every pooled connection: used by the graceful shutdown path so a
+// restart does not leave sockets half-open against the managed database.
+export async function closeDb(): Promise<void> {
+  const pool = _pool;
+  _pool = null;
+  _db = null;
+  if (pool) await pool.end();
 }
 
 function getAffectedRows(result: unknown): number {
