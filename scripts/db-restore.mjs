@@ -1,0 +1,199 @@
+#!/usr/bin/env node
+// بازیابی دیتابیس از فایل بکاپ — P0-3
+// ابزار خط فرمان است و هیچ تغییری در کد اجرایی برنامه ایجاد نمی‌کند.
+//
+// استفاده:
+//   node scripts/db-restore.mjs backups/backup-....sql.gz [--yes]
+// یا:
+//   pnpm restore:db -- backups/backup-....sql.gz
+//
+// هشدار: محتوای دیتابیس مقصد کامل با فایل بکاپ جایگزین می‌شود.
+// برای تایید، نام دقیق دیتابیس مقصد را در پرسش تایپ می‌کنی؛ --yes این مرحله را رد می‌کند
+// (فقط وقتی مطمئنی، مثلاً در تمرین بازیابی روی دیتابیس آزمایشی).
+// مقدار DATABASE_URL (از جمله رمز داخلش) هیچ‌وقت چاپ نمی‌شود.
+
+import { spawn } from "node:child_process";
+import { once } from "node:events";
+import { createReadStream } from "node:fs";
+import { access, readFile, stat, unlink, writeFile } from "node:fs/promises";
+import os from "node:os";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { createGunzip } from "node:zlib";
+import readline from "node:readline/promises";
+import { pipeline } from "node:stream/promises";
+
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+
+// fail() استثنا پرتاب می‌کند، نه process.exit؛ تا بلاک finally (پاک‌کردن فایل موقت
+// حاوی رمز) همیشه اجرا شود و چیزی در /tmp جا نماند.
+class CliError extends Error {}
+
+function fail(message) {
+  throw new CliError(message);
+}
+
+// فقط وجود متغیر بررسی می‌شود؛ محتوای آن هرگز در خروجی نمی‌آید.
+async function loadDatabaseUrl() {
+  const direct = process.env.DATABASE_URL?.trim();
+  if (direct) return direct;
+  try {
+    const envFile = await readFile(path.join(ROOT, ".env"), "utf8");
+    for (const line of envFile.split(/\r?\n/)) {
+      const match = line.match(/^\s*DATABASE_URL\s*=\s*(.+)\s*$/);
+      if (match) {
+        return match[1].trim().replace(/^["']|["']$/g, "");
+      }
+    }
+  } catch {
+    // فایل .env وجود ندارد؛ پایین‌تر خطای واضح می‌دهیم.
+  }
+  fail(
+    "DATABASE_URL پیدا نشد.\n" +
+      "یا آن را به محیط اضافه کن، یا خط DATABASE_URL را در فایل .env ریشهٔ پروژه بگذار\n" +
+      "(همان چیزی که برنامه با آن به دیتابیس وصل می‌شود)."
+  );
+}
+
+function parseConnection(uri) {
+  let parsed;
+  try {
+    parsed = new URL(uri);
+  } catch {
+    fail("شکل DATABASE_URL درست نیست؛ باید چیزی مثل mysql://user:pass@host:3306/dbname باشد.");
+  }
+  const scheme = parsed.protocol.replace(":", "").toLowerCase();
+  if (scheme !== "mysql" && scheme !== "mariadb") {
+    fail(`DATABASE_URL باید از نوع mysql باشد؛ الان «${scheme}» است.`);
+  }
+  const database = decodeURIComponent(parsed.pathname.replace(/^\/+/, "")).split("?")[0];
+  if (!database) {
+    fail("نام دیتابیس در انتهای DATABASE_URL پیدا نشد (بخش بعد از آخرین /).");
+  }
+  return {
+    user: decodeURIComponent(parsed.username),
+    password: decodeURIComponent(parsed.password),
+    host: parsed.hostname,
+    port: parsed.port || "3306",
+    database,
+  };
+}
+
+// رمز داخل یک فایل موقت با دسترسی 600 نوشته می‌شود تا در فهرست پردازه‌ها (ps) دیده نشود؛
+// در پایان هم پاک می‌شود.
+async function writeDefaultsFile(connection) {
+  const escape = (value) => value.replace(/\\/g, "\\\\").replace(/"/g, '\\"');
+  const file = path.join(os.tmpdir(), `kaar-mysql-client-${process.pid}-${Date.now()}.cnf`);
+  const contents = [
+    "[client]",
+    `host=${connection.host}`,
+    `port=${connection.port}`,
+    `user="${escape(connection.user)}"`,
+    `password="${escape(connection.password)}"`,
+    "",
+  ].join("\n");
+  await writeFile(file, contents, { mode: 0o600 });
+  return file;
+}
+
+async function main() {
+  const argv = process.argv.slice(2);
+  const yes = argv.includes("--yes");
+  const fileArg = argv.find((arg) => !arg.startsWith("--"));
+  if (!fileArg) {
+    fail("مسیر فایل بکاپ را بده، مثلاً:\n  node scripts/db-restore.mjs backups/backup-....sql.gz");
+  }
+  const dumpFile = path.isAbsolute(fileArg) ? fileArg : path.join(ROOT, fileArg);
+  if (!/\.(sql|sql\.gz)$/.test(dumpFile)) {
+    fail("فایل بکاپ باید با .sql یا .sql.gz تمام شود.");
+  }
+  await access(dumpFile).catch(() => fail(`فایل بکاپ پیدا نشد: ${dumpFile}`));
+  const { size } = await stat(dumpFile);
+  if (size === 0) {
+    fail("فایل بکاپ خالی است؛ بازیابی با آن معنا ندارد.");
+  }
+
+  const connection = parseConnection(await loadDatabaseUrl());
+
+  console.log("مقصد بازیابی:");
+  console.log(`  host: ${connection.host}:${connection.port}`);
+  console.log(`  database: ${connection.database}`);
+  console.log(`  user: ${connection.user}`);
+  console.log(`  فایل بکاپ: ${dumpFile} (${(size / 1024 / 1024).toFixed(2)} MB)`);
+  console.log("");
+  console.log("هشدار: همهٔ داده‌های فعلی این دیتابیس با محتوای فایل بکاپ جایگزین می‌شود.");
+
+  if (!yes) {
+    const rl = readline.createInterface({ input: process.stdin, output: process.stdout });
+    const typed = (
+      await rl.question(
+        `برای تایید، نام دقیق دیتابیس مقصد را تایپ کن («${connection.database}»): `
+      )
+    ).trim();
+    rl.close();
+    if (typed !== connection.database) {
+      fail("نام تایپ‌شده با دیتابیس مقصد یکی نیست؛ بازیابی لغو شد و چیزی تغییر نکرد.");
+    }
+  }
+
+  const defaultsFile = await writeDefaultsFile(connection);
+  try {
+    const mysql = spawn(
+      "mysql",
+      [
+        `--defaults-extra-file=${defaultsFile}`,
+        "--default-character-set=utf8mb4",
+        connection.database,
+      ],
+      { stdio: ["pipe", "inherit", "inherit"] },
+    );
+
+    let spawnError = null;
+    mysql.on("error", (error) => {
+      spawnError = error;
+    });
+
+    const source = createReadStream(dumpFile);
+    const closePromise = once(mysql, "close").catch((error) => ({ spawnFailure: error }));
+    const pipePromise = pipeline(source, ...(dumpFile.endsWith(".gz") ? [createGunzip()] : []), mysql.stdin);
+
+    const closeResult = await closePromise;
+    let pipeError = null;
+    try {
+      await pipePromise;
+    } catch (error) {
+      pipeError = error;
+    }
+
+    const spawnFailure = spawnError ?? closeResult?.spawnFailure ?? null;
+    if (spawnFailure) {
+      if (spawnFailure.code === "ENOENT") {
+        fail(
+          "برنامهٔ mysql پیدا نشد.\n" +
+            "اول mysql-client را نصب کن (مثلاً: sudo apt install mysql-client) و دوباره اجرا کن.\n" +
+            "اجرا باید از ماشینی باشد که به دیتابیس دسترسی شبکه دارد."
+        );
+      }
+      fail(`اجرای mysql شکست خورد: ${spawnFailure.message}`);
+    }
+    if (mysql.exitCode !== 0) {
+      fail("بازیابی کامل نشد؛ پیام خطای mysql در بالا آمده است.");
+    }
+    if (pipeError) {
+      fail(`خواندن فایل بکاپ شکست خورد: ${pipeError.message}`);
+    }
+    console.log(`[OK] بازیابی به «${connection.database}» کامل شد.`);
+    console.log("حالا برنامه را باز کن و داده‌ها (فهرست کارها) را چک کن.");
+  } finally {
+    await unlink(defaultsFile).catch(() => {});
+  }
+}
+
+main().catch((error) => {
+  if (error instanceof CliError) {
+    console.error(error.message);
+  } else {
+    console.error(`خطای پیش‌بینی‌نشده: ${error?.stack ?? String(error)}`);
+  }
+  process.exitCode = 1;
+});

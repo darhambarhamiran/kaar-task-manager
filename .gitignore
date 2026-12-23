@@ -68,7 +68,6 @@ jspm_packages/
 # Microbundle cache
 .rpt2_cache/
 .rts2_cache_cjs/
-.rts2_cache_es/
 .rts2_cache_umd/
 
 # Optional REPL history
@@ -111,3 +110,7 @@ temp/
 
 # Manus version file (auto-generated, not part of source)
 client/public/__manus__/version.json
+
+# Database backups (P0-3): dumps contain all data, never commit them
+backups/
+*.sql.gz
