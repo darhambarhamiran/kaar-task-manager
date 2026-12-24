@@ -1,0 +1,177 @@
+name: بکاپ هفتگی دیتابیس و تمرین بازیابی (P0-3)
+
+# بکاپ کامل دیتابیس + تمرین بازیابی (Drill) خودکار، طبق issue شمارهٔ ۶:
+#   1) بکاپ با mysqldump --single-transaction و فشرده‌سازی gzip (scripts/db-backup.mjs)
+#   2) بازگرداندن بکاپ به دیتابیسِ آزمایشی kaar_restore_test — فقط آزمایش؛ به دیتابیس اصلی چیزی نمی‌نویسد
+#   3) شمارش جدول‌ها و ردیف‌های بازگشته (scripts/db-drill-support.mjs)
+#   4) حذف دیتابیس آزمایشی (در هر حال، موفق یا ناموفق)
+#   5) نگهداری فایل بکاپ به‌عنوان Artifact (۳۰ روز) + ثبت گزارش ✅/❌ در issue شمارهٔ ۶
+#
+# پیش‌نیاز (یک‌بار برای همیشه):
+#   Settings ← Secrets and variables ← Actions ← New repository secret
+#   نام: DATABASE_URL — مقدار: همان رشتهٔ اتصال mysql که برنامه با آن وصل می‌شود.
+# تا این Secret تنظیم نشده باشد، اجرا با هشدار رد می‌شود و به issue گزارشی ارسال نمی‌شود.
+# مقدار DATABASE_URL (از جمله رمز داخلش) در هیچ مرحله‌ای چاپ نمی‌شود.
+
+on:
+  schedule:
+    # بامداد یکشنبه، ساعت ۰۴:۰۰ به وقت تهران (UTC+3:30) = ۰۰:۳۰ UTC.
+    # توجه: شروع اجرای زمان‌بندی‌شده در GitHub Actions ممکن است چند دقیقه تأخیر داشته باشد.
+    - cron: "30 0 * * 0"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+
+concurrency:
+  group: db-backup
+  cancel-in-progress: false
+
+env:
+  # شمارهٔ issue «گزارش اجرای خودکار بکاپ دیتابیس»
+  REPORT_ISSUE: 6
+
+jobs:
+  backup-and-drill:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: دریافت کد
+        uses: actions/checkout@v4
+
+      - name: بررسی وجود Secret وابسته به کاربر
+        id: preflight
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+        run: |
+          if [ -z "${DATABASE_URL:-}" ]; then
+            echo "::warning::Secret «DATABASE_URL» هنوز تنظیم نشده است؛ بکاپ خودکار اجرا نشد."
+            echo "::warning::برای فعال‌سازی: Settings ← Secrets and variables ← Actions ← New repository secret — نام DATABASE_URL و مقدار رشتهٔ اتصال دیتابیس."
+            echo "missing=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "missing=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: نصب pnpm (نسخه از package.json)
+        if: steps.preflight.outputs.missing == 'false'
+        uses: pnpm/action-setup@v4
+
+      - name: نصب Node 22
+        if: steps.preflight.outputs.missing == 'false'
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: نصب وابستگی‌ها
+        if: steps.preflight.outputs.missing == 'false'
+        run: pnpm install --frozen-lockfile
+
+      - name: اطمینان از وجود mysqldump
+        if: steps.preflight.outputs.missing == 'false'
+        run: |
+          if ! command -v mysqldump >/dev/null 2>&1; then
+            sudo apt-get update -qq
+            sudo apt-get install -y -qq mysql-client
+          fi
+
+      - name: گام ۱ — بکاپ کامل دیتابیس
+        id: backup
+        if: steps.preflight.outputs.missing == 'false'
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+        run: |
+          node scripts/db-backup.mjs
+          BACKUP_FILE="$(find backups -maxdepth 1 -name '*.sql.gz' | sort | tail -n 1)"
+          test -n "$BACKUP_FILE" || { echo "فایل بکاپ پیدا نشد"; exit 1; }
+          BACKUP_SIZE_MB="$(du -m "$BACKUP_FILE" | cut -f1)"
+          echo "file=$BACKUP_FILE" >> "$GITHUB_OUTPUT"
+          echo "size_mb=$BACKUP_SIZE_MB" >> "$GITHUB_OUTPUT"
+
+      - name: گام ۲ — ساخت دیتابیس آزمایشی kaar_restore_test
+        if: steps.preflight.outputs.missing == 'false'
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+        run: node scripts/db-drill-support.mjs create
+
+      - name: گام ۳ — بازگرداندن بکاپ به دیتابیس آزمایشی
+        if: steps.preflight.outputs.missing == 'false'
+        env:
+          BACKUP_FILE: ${{ steps.backup.outputs.file }}
+          DATABASE_URL_SECRET: ${{ secrets.DATABASE_URL }}
+        run: |
+          # فقط نام دیتابیس در انتهای رشتهٔ اتصال به kaar_restore_test تغییر می‌کند؛
+          # رشتهٔ اتصال (و رمز داخلش) در هیچ جایی چاپ نمی‌شود.
+          export DATABASE_URL="${DATABASE_URL_SECRET%/*}/kaar_restore_test"
+          node scripts/db-restore.mjs "$BACKUP_FILE" --yes
+
+      - name: گام ۴ — شمارش جدول‌ها و ردیف‌های بازگشته
+        if: steps.preflight.outputs.missing == 'false'
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+        run: node scripts/db-drill-support.mjs count
+
+      - name: گام ۵ — پاکسازی دیتابیس آزمایشی (در هر حال)
+        if: always() && steps.preflight.outputs.missing == 'false'
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+        run: node scripts/db-drill-support.mjs drop
+
+      - name: نگهداری فایل بکاپ به‌عنوان Artifact (۳۰ روز)
+        if: always() && steps.backup.outcome == 'success'
+        uses: actions/upload-artifact@v4
+        with:
+          name: db-backup
+          path: backups/*.sql.gz
+          retention-days: 30
+          if-no-files-found: warn
+
+      - name: ثبت گزارش موفقیت در issue
+        if: success() && steps.preflight.outputs.missing == 'false'
+        uses: actions/github-script@v7
+        env:
+          BACKUP_FILE: ${{ steps.backup.outputs.file }}
+          BACKUP_SIZE_MB: ${{ steps.backup.outputs.size_mb }}
+        with:
+          script: |
+            const runUrl = `${process.env.GITHUB_SERVER_URL}/${process.env.GITHUB_REPOSITORY}/actions/runs/${process.env.GITHUB_RUN_ID}`;
+            const runDate = new Date().toLocaleString('fa-IR', { timeZone: 'Asia/Tehran' });
+            const body = [
+              '✅ **بکاپ هفتگی و تمرین بازیابی موفق بود.**',
+              '',
+              `- زمان اجرا: ${runDate}`,
+              `- فایل بکاپ: \`${process.env.BACKUP_FILE}\` (${process.env.BACKUP_SIZE_MB} MB)`,
+              '- تمرین بازیابی: بکاپ در دیتابیس آزمایشی `kaar_restore_test` بازگشت، جدول‌ها و ردیف‌ها شمرده شد و سپس دیتابیس آزمایشی حذف شد.',
+              '- فایل بکاپ تا ۳۰ روز به‌عنوان Artifact همین اجرا قابل دانلود است.',
+              '',
+              `[گزارش اجرا](${runUrl})`,
+            ].join('\n');
+            await github.rest.issues.createComment({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              issue_number: Number(process.env.REPORT_ISSUE),
+              body,
+            });
+
+      - name: ثبت گزارش شکست در issue
+        if: failure() && steps.preflight.outputs.missing == 'false'
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const runUrl = `${process.env.GITHUB_SERVER_URL}/${process.env.GITHUB_REPOSITORY}/actions/runs/${process.env.GITHUB_RUN_ID}`;
+            const runDate = new Date().toLocaleString('fa-IR', { timeZone: 'Asia/Tehran' });
+            const body = [
+              '❌ **اجرای بکاپ خودکار با خطا متوقف شد.**',
+              '',
+              `- زمان اجرا: ${runDate}`,
+              '- روی لینک «گزارش اجرا» برو، مرحلهٔ قرمز را باز کن و متن خطا را برای من بفرست تا درستش کنیم.',
+              '',
+              `[گزارش اجرا](${runUrl})`,
+            ].join('\n');
+            await github.rest.issues.createComment({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              issue_number: Number(process.env.REPORT_ISSUE),
+              body,
+            });
