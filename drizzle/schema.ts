@@ -1,3 +1,4 @@
+import { sql } from "drizzle-orm";
 import {
   date,
   index,
@@ -7,30 +8,48 @@ import {
   serial,
   text,
   timestamp,
+  uniqueIndex,
   varchar,
 } from "drizzle-orm/pg-core";
 
 /**
- * Core user table backing the platform OAuth flow.
- * Keep platform-owned identity details separate from application roles.
+ * Core user table backing the platform OAuth flow and the standalone email
+ * sign-in. Keep platform-owned identity details separate from application
+ * roles. Standalone accounts are the rows with loginMethod = 'local'; their
+ * passwordHash uses the scrypt format defined in server/_core/localAuth.ts.
  */
 export const roleEnum = pgEnum("user_role", ["user", "admin"]);
 
-export const users = pgTable("users", {
-  id: serial("id").primaryKey(),
-  openId: varchar("openId", { length: 64 }).notNull().unique(),
-  name: text("name"),
-  email: varchar("email", { length: 320 }),
-  loginMethod: varchar("loginMethod", { length: 64 }),
-  teamRole: varchar("teamRole", { length: 64 }),
-  role: roleEnum("role").default("user").notNull(),
-  createdAt: timestamp("createdAt").defaultNow().notNull(),
-  // Auto-update on write lives in a database trigger (set_updated_at) added in
-  // the initial Postgres migration — same behavior MySQL had via
-  // ON UPDATE CURRENT_TIMESTAMP.
-  updatedAt: timestamp("updatedAt").defaultNow().notNull(),
-  lastSignedIn: timestamp("lastSignedIn").defaultNow().notNull(),
-});
+export const users = pgTable(
+  "users",
+  {
+    id: serial("id").primaryKey(),
+    openId: varchar("openId", { length: 64 }).notNull().unique(),
+    name: text("name"),
+    email: varchar("email", { length: 320 }),
+    // scrypt password hash, only for standalone (loginMethod='local') accounts.
+    // Nullable on purpose: platform OAuth users never get one, and adding the
+    // column must not change their inserts or syncs in any way.
+    passwordHash: text("passwordHash"),
+    loginMethod: varchar("loginMethod", { length: 64 }),
+    teamRole: varchar("teamRole", { length: 64 }),
+    role: roleEnum("role").default("user").notNull(),
+    createdAt: timestamp("createdAt").defaultNow().notNull(),
+    // Auto-update on write lives in a database trigger (set_updated_at) added in
+    // the initial Postgres migration — same behavior MySQL had via
+    // ON UPDATE CURRENT_TIMESTAMP.
+    updatedAt: timestamp("updatedAt").defaultNow().notNull(),
+    lastSignedIn: timestamp("lastSignedIn").defaultNow().notNull(),
+  },
+  table => [
+    // One standalone account per email, scoped to local accounts only: the
+    // platform OAuth flow keeps its original (unconstrained) email behavior,
+    // and multiple NULL emails stay legal in Postgres unique indexes.
+    uniqueIndex("users_email_local_unique")
+      .on(table.email)
+      .where(sql`${table.loginMethod} = 'local'`),
+  ],
+);
 
 export type User = typeof users.$inferSelect;
 export type InsertUser = typeof users.$inferInsert;

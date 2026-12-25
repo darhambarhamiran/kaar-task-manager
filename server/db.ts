@@ -226,4 +226,40 @@ export async function updateUserTeamRole(
   return { updated: getAffectedRows(result) === 1 };
 }
 
+// Standalone email sign-in (loginMethod='local'). Reads only local rows so an
+// OAuth user sharing the same address can never be matched or overwritten.
+export async function getUserByEmailForLocalLogin(email: string) {
+  const db = await getDb();
+  if (!db) {
+    console.warn("[Database] Cannot get user: database not available");
+    return undefined;
+  }
+  const result = await db
+    .select()
+    .from(users)
+    .where(and(eq(users.email, email), eq(users.loginMethod, "local")))
+    .limit(1);
+  return result.length > 0 ? result[0] : undefined;
+}
+
+// Inserts a standalone account. Never touches other login methods; the partial
+// unique index users_email_local_unique bounds one account per email. The
+// caller owns hashing — this layer stores the hash as given, without logging it.
+export async function createLocalUser(user: InsertUser): Promise<{ created: boolean }> {
+  const db = await getDb();
+  if (!db) {
+    throw new Error("Database is not available");
+  }
+  try {
+    await db.insert(users).values(user);
+    return { created: true };
+  } catch (error) {
+    if (isDuplicateEntryError(error)) {
+      return { created: false };
+    }
+    console.error(`[Database] Failed to create local user (${safeDbErrorCode(error)})`);
+    throw error;
+  }
+}
+
 // TODO: add feature queries here as your schema grows.

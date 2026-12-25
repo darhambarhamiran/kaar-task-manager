@@ -1,0 +1,56 @@
+name: اعمال مهاجرت‌های دیتابیس (دستی)
+
+# اعمال مهاجرت‌های در انتظار Drizzle روی دیتابیس مدیریت‌شدهٔ Neon با Secret
+# DATABASE_URL. پس از مرج هر PR که مهاجرت تازه‌ای به drizzle/ اضافه می‌کند،
+# یک‌بار دستی اجرا کن. اجرای تکراری بی‌خطر است: مهاجرت‌های اعمال‌شده دوباره
+# اجرا نمی‌شوند (دفترچهٔ drizzle در خود دیتابیس است).
+# مقدار DATABASE_URL در هیچ مرحله‌ای چاپ نمی‌شود.
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: db-migrate
+  cancel-in-progress: false
+
+jobs:
+  migrate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: دریافت کد
+        uses: actions/checkout@v4
+
+      - name: نصب pnpm (نسخه از package.json)
+        uses: pnpm/action-setup@v4
+
+      - name: نصب Node 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: نصب وابستگی‌ها
+        run: pnpm install --frozen-lockfile
+
+      - name: اعمال مهاجرت‌های در انتظار
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+        run: pnpm db:migrate
+
+      - name: بررسی نتیجه (جدول‌ها، ستون‌ها و شمارش ردیف‌ها)
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+        run: |
+          set -e
+          echo "ستون‌های users:"
+          psql "$DATABASE_URL" -Atqc "select ' - ' || column_name || ' (' || data_type || ')' from information_schema.columns where table_name='users' order by ordinal_position"
+          echo "ایندکس‌های users:"
+          psql "$DATABASE_URL" -Atqc "select ' - ' || indexname from pg_indexes where tablename='users' order by indexname"
+          ROWS=$(psql "$DATABASE_URL" -Atqc "select count(*) from users")
+          echo "شمارش ردیف‌های users: $ROWS"
+          MIGRATIONS=$(psql "$DATABASE_URL" -Atqc "select count(*) from drizzle.__drizzle_migrations")
+          echo "مهاجرت‌های ثبت‌شده در دیتابیس: $MIGRATIONS"
