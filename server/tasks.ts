@@ -9,8 +9,9 @@ export type TaskFields = Pick<
 >;
 
 function affectedRows(result: unknown): number {
+  // node-postgres reports UPDATE/DELETE matches on rowCount.
   const header = Array.isArray(result) ? result[0] : result;
-  const count = (header as { affectedRows?: unknown } | null)?.affectedRows;
+  const count = (header as { rowCount?: unknown } | null)?.rowCount;
   return typeof count === "number" ? count : 0;
 }
 
@@ -36,8 +37,11 @@ export async function listTasksForUser(userId: number) {
 
 export async function createTaskForUser(userId: number, fields: TaskFields) {
   const db = await requireDb();
-  const result = await db.insert(tasks).values({ ...fields, userId });
-  const insertedId = Number(result[0].insertId);
+  const result = await db
+    .insert(tasks)
+    .values({ ...fields, userId })
+    .returning({ id: tasks.id });
+  const insertedId = Number(result[0]?.id ?? 0);
   if (!Number.isSafeInteger(insertedId) || insertedId <= 0) {
     throw new TRPCError({
       code: "INTERNAL_SERVER_ERROR",
