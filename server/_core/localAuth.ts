@@ -1,11 +1,18 @@
 import { COOKIE_NAME, SESSION_TTL_MS } from "@shared/const";
-import { randomBytes, randomUUID, scrypt, timingSafeEqual } from "crypto";
+import {
+  createHash,
+  randomBytes,
+  randomUUID,
+  scrypt,
+  timingSafeEqual,
+} from "crypto";
 import { promisify } from "util";
 import type { Express, Request, Response } from "express";
 import { z } from "zod";
 import * as db from "../db";
 import { getSessionCookieOptions } from "./cookies";
 import { ENV } from "./env";
+import { isMailerConfigured, sendPasswordResetEmail } from "./mailer";
 import { classifyAuthError, sdk } from "./sdk";
 
 /**
@@ -117,6 +124,17 @@ export const loginSchema = z.object({
   email: emailShape,
   password: passwordShape,
 });
+
+export const forgotPasswordSchema = z.object({ email: emailShape });
+
+export const resetPasswordSchema = z.object({
+  token: z.string().min(20).max(200),
+  password: passwordShape,
+});
+
+const RESET_TOKEN_TTL_MS = 60 * 60_000; // 1 hour
+const hashResetToken = (token: string) =>
+  createHash("sha256").update(token).digest("hex");
 
 // The app stores one canonical form of every standalone address.
 export function normalizeEmail(email: string): string {
@@ -313,6 +331,106 @@ export function registerLocalAuthRoutes(app: Express): void {
         `[Auth] Session issuance failed (${classifyAuthError(error)})`
       );
       res.status(500).json({ error: "ورود انجام نشد. دوباره تلاش کن." });
+    }
+  });
+
+  // Password recovery. The response is always the same generic message,
+  // whether or not the account exists or mail is configured, so this
+  // endpoint cannot be used to enumerate registered emails.
+  app.post("/api/auth/forgot-password", async (req: Request, res: Response) => {
+    const now = Date.now();
+    prune(now);
+    const ipKey = clientKey(req);
+    if (exceeded(ipKey, now, MAX_ATTEMPTS_PER_IP)) {
+      tooManyAttempts(res);
+      return;
+    }
+    const parsed = forgotPasswordSchema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ error: firstIssue(parsed.error) });
+      return;
+    }
+    record(ipKey, now);
+    const email = normalizeEmail(parsed.data.email);
+    const emailKey = `reset:${email}`;
+    const generic = {
+      ok: true,
+      message: "اگر حسابی با این ایمیل باشد، پیوند بازیابی برایش فرستاده شد.",
+    };
+    if (exceeded(emailKey, now, 3)) {
+      res.status(200).json(generic);
+      return;
+    }
+    record(emailKey, now);
+    try {
+      const user = await db.getUserByEmailForLocalLogin(email);
+      if (user?.passwordHash && isMailerConfigured()) {
+        const token = randomBytes(32).toString("base64url");
+        await db.createPasswordResetToken(
+          user.id,
+          hashResetToken(token),
+          new Date(now + RESET_TOKEN_TTL_MS)
+        );
+        const origin = (process.env.APP_ORIGIN ?? "").replace(/\/$/, "");
+        await sendPasswordResetEmail(
+          email,
+          `${origin}/reset-password?token=${encodeURIComponent(token)}`
+        );
+      }
+    } catch (error) {
+      // Still generic: mail/DB failure must not reveal account existence.
+      console.error(
+        `[Auth] Password reset request failed (${classifyAuthError(error)})`
+      );
+    }
+    res.status(200).json(generic);
+  });
+
+  app.post("/api/auth/reset-password", async (req: Request, res: Response) => {
+    const now = Date.now();
+    prune(now);
+    const ipKey = clientKey(req);
+    if (exceeded(ipKey, now, MAX_ATTEMPTS_PER_IP)) {
+      tooManyAttempts(res);
+      return;
+    }
+    const parsed = resetPasswordSchema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ error: firstIssue(parsed.error) });
+      return;
+    }
+    record(ipKey, now);
+    const invalid = () =>
+      res.status(400).json({
+        error: "پیوند بازیابی معتبر نیست یا منقضی شده است؛ دوباره درخواست بده.",
+      });
+    try {
+      const recordRow = await db.getPasswordResetToken(
+        hashResetToken(parsed.data.token)
+      );
+      if (
+        !recordRow ||
+        recordRow.usedAt ||
+        recordRow.expiresAt.getTime() < now
+      ) {
+        invalid();
+        return;
+      }
+      const done = await db.completePasswordReset(
+        recordRow.id,
+        recordRow.userId,
+        await hashPassword(parsed.data.password)
+      );
+      if (!done) {
+        invalid();
+        return;
+      }
+      res.status(200).json({ ok: true });
+    } catch (error) {
+      console.error(
+        `[Auth] Password reset failed (${classifyAuthError(error)})`
+      );
+      res.status(500).json({ error: "بازیابی انجام نشد. دوباره تلاش کن." });
     }
   });
 }

@@ -70,7 +70,7 @@ const validTask = {
   priority: "medium" as const,
   status: "todo" as const,
 };
-const validUpdate = { id: 5, ...validTask };
+const validUpdate = { id: 5, expectedVersion: 1, ...validTask };
 
 beforeEach(() => {
   mockedGetDb.mockReset();

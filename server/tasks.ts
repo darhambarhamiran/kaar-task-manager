@@ -1,4 +1,4 @@
-import { and, desc, eq } from "drizzle-orm";
+import { and, desc, eq, sql } from "drizzle-orm";
 import { TRPCError } from "@trpc/server";
 import { getDb } from "./db";
 import { tasks, type InsertTask } from "../drizzle/schema";
@@ -68,14 +68,35 @@ export async function createTaskForUser(userId: number, fields: TaskFields) {
 export async function updateTaskForUser(
   userId: number,
   taskId: number,
-  fields: TaskFields
+  expectedVersion: number,
+  fields: Partial<TaskFields>
 ): Promise<void> {
   const db = await requireDb();
   const result = await db
     .update(tasks)
-    .set(fields)
-    .where(and(eq(tasks.id, taskId), eq(tasks.userId, userId)));
+    .set({ ...fields, version: sql`${tasks.version} + 1` })
+    .where(
+      and(
+        eq(tasks.id, taskId),
+        eq(tasks.userId, userId),
+        eq(tasks.version, expectedVersion)
+      )
+    );
   if (affectedRows(result) === 0) {
+    // Distinguish "gone / not yours" from "changed since you read it"
+    // without leaking whether another user's task exists.
+    const existing = await db
+      .select({ id: tasks.id })
+      .from(tasks)
+      .where(and(eq(tasks.id, taskId), eq(tasks.userId, userId)))
+      .limit(1);
+    if (existing.length > 0) {
+      throw new TRPCError({
+        code: "CONFLICT",
+        message:
+          "این کار هم‌زمان جای دیگری تغییر کرده است؛ صفحه را تازه کن و دوباره تلاش کن.",
+      });
+    }
     throw new TRPCError({ code: "NOT_FOUND", message: "این کار پیدا نشد." });
   }
 }

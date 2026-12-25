@@ -461,11 +461,11 @@ export class SDKServer {
       accessToken,
     } as ExchangeTokenResponse);
     const loginMethod = this.deriveLoginMethod(
-      (data as any)?.platforms,
-      data.loginProvider ?? (data as any)?.platform ?? data.platform ?? null
+      (data as { platforms?: unknown })?.platforms,
+      data.loginProvider ?? data.platform ?? null
     );
     return {
-      ...(data as any),
+      ...data,
       platform: loginMethod,
       loginMethod,
     } as GetUserInfoResponse;
@@ -594,11 +594,11 @@ export class SDKServer {
     );
 
     const loginMethod = this.deriveLoginMethod(
-      (data as any)?.platforms,
-      data.loginProvider ?? (data as any)?.platform ?? data.platform ?? null
+      (data as { platforms?: unknown })?.platforms,
+      data.loginProvider ?? data.platform ?? null
     );
     return {
-      ...(data as any),
+      ...data,
       platform: loginMethod,
       loginMethod,
     } as GetUserInfoWithJwtResponse;

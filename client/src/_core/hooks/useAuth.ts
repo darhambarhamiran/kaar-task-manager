@@ -44,7 +44,9 @@ export function useAuth(options?: UseAuthOptions) {
       // backend cookie is cleared by the logout mutation.
       try {
         sessionStorage.removeItem("manus-cookie");
-      } catch {}
+      } catch {
+        // sessionStorage may be unavailable (private mode); logout proceeds.
+      }
       utils.auth.me.setData(undefined, null);
       await utils.auth.me.invalidate();
     }

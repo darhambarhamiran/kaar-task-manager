@@ -78,6 +78,10 @@ export const tasks = pgTable(
     dueDate: date("dueDate", { mode: "string" }),
     priority: priorityEnum("priority").default("medium").notNull(),
     status: statusEnum("status").default("todo").notNull(),
+    // Optimistic-locking counter: every update must present the version it
+    // read and increments it, so concurrent edits conflict instead of
+    // silently overwriting each other.
+    version: integer("version").default(1).notNull(),
     createdAt: timestamp("createdAt").defaultNow().notNull(),
     updatedAt: timestamp("updatedAt").defaultNow().notNull(),
   },
@@ -93,3 +97,22 @@ export const tasks = pgTable(
 
 export type Task = typeof tasks.$inferSelect;
 export type InsertTask = typeof tasks.$inferInsert;
+
+// Password-reset tokens for standalone email accounts. Only the SHA-256 hash
+// of the token is stored; the raw token exists solely in the emailed link.
+export const passwordResetTokens = pgTable(
+  "passwordResetTokens",
+  {
+    id: serial("id").primaryKey(),
+    userId: integer("userId")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    tokenHash: varchar("tokenHash", { length: 64 }).notNull().unique(),
+    expiresAt: timestamp("expiresAt").notNull(),
+    usedAt: timestamp("usedAt"),
+    createdAt: timestamp("createdAt").defaultNow().notNull(),
+  },
+  table => [index("password_reset_user_idx").on(table.userId)]
+);
+
+export type PasswordResetToken = typeof passwordResetTokens.$inferSelect;

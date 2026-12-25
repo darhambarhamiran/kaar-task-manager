@@ -63,8 +63,8 @@ export const appRouter = router({
     update: protectedProcedure
       .input(updateTaskSchema)
       .mutation(async ({ ctx, input }) => {
-        const { id, ...fields } = input;
-        await updateTaskForUser(ctx.user.id, id, fields);
+        const { id, expectedVersion, ...fields } = input;
+        await updateTaskForUser(ctx.user.id, id, expectedVersion, fields);
         return { success: true } as const;
       }),
     delete: protectedProcedure

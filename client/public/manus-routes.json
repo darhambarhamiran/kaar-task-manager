@@ -1,6 +1,7 @@
 {
   "routes": [
     { "path": "/", "title": "Kaar — مدیریت کارها" },
+    { "path": "/reset-password", "title": "بازیابی گذرواژه" },
     { "path": "/404", "title": "پیدا نشد" }
   ]
 }

@@ -23,9 +23,20 @@ export const taskFieldsSchema = z.object({
 
 export const createTaskSchema = taskFieldsSchema;
 
-export const updateTaskSchema = taskFieldsSchema.extend({
-  id: z.number().int().positive(),
-});
+// Partial update + optimistic locking: send only the fields that changed,
+// plus the version that was read. A stale version is a CONFLICT, not a
+// silent overwrite of someone else's (or another tab's) edit.
+export const updateTaskSchema = taskFieldsSchema
+  .partial()
+  .extend({
+    id: z.number().int().positive(),
+    expectedVersion: z.number().int().positive(),
+  })
+  .refine(
+    value =>
+      Object.keys(value).some(key => key !== "id" && key !== "expectedVersion"),
+    "دست‌کم یک فیلد برای ویرایش لازم است."
+  );
 
 export const deleteTaskSchema = z.object({
   id: z.number().int().positive(),

@@ -58,6 +58,7 @@ const fullTaskRow = [
   new Date("2026-12-25T00:00:00.000Z"),
   "high",
   "todo",
+  3,
   new Date("2026-12-20T10:00:00.000Z"),
   new Date("2026-12-21T11:00:00.000Z"),
 ];
@@ -75,7 +76,7 @@ beforeEach(() => {
 
 describe("task service behavior (current contract)", () => {
   it("listTasksForUser returns exactly the rows the database produced", async () => {
-    const { db, state, record } = makeFakeDb({ rows: [fullTaskRow] });
+    const { db, record } = makeFakeDb({ rows: [fullTaskRow] });
     mockedGetDb.mockResolvedValue(db);
 
     const rows = await listTasksForUser(owner);
@@ -124,7 +125,7 @@ describe("task service behavior (current contract)", () => {
     mockedGetDb.mockResolvedValue(db);
 
     await expect(
-      updateTaskForUser(owner, 5, editableFields)
+      updateTaskForUser(owner, 5, 3, editableFields)
     ).resolves.toBeUndefined();
   });
 
@@ -137,11 +138,20 @@ describe("task service behavior (current contract)", () => {
     mockedGetDb.mockResolvedValue(db);
 
     await expect(
-      updateTaskForUser(owner, 5, editableFields)
+      updateTaskForUser(owner, 5, 3, editableFields)
     ).rejects.toMatchObject({
       code: "NOT_FOUND",
       message: "این کار پیدا نشد.",
     });
+  });
+
+  it("updateTaskForUser answers CONFLICT when the version moved on", async () => {
+    const { db } = makeFakeDb({ rows: [[5]], rowCount: 0 });
+    mockedGetDb.mockResolvedValue(db);
+
+    await expect(
+      updateTaskForUser(owner, 5, 3, { status: "done" })
+    ).rejects.toMatchObject({ code: "CONFLICT" });
   });
 
   it("deleteTaskForUser answers NOT_FOUND when nothing was deleted", async () => {
@@ -162,7 +172,7 @@ describe("task service behavior (current contract)", () => {
     it.each([
       ["list", () => listTasksForUser(owner)],
       ["create", () => createTaskForUser(owner, editableFields)],
-      ["update", () => updateTaskForUser(owner, 5, editableFields)],
+      ["update", () => updateTaskForUser(owner, 5, 3, editableFields)],
       ["delete", () => deleteTaskForUser(owner, 5)],
     ])("answers SERVICE_UNAVAILABLE in Persian on %s", async (_name, call) => {
       await expect(call()).rejects.toMatchObject({
@@ -181,7 +191,7 @@ describe("the SQL the task service really sends (ownership contract)", () => {
     await listTasksForUser(owner);
 
     expect(state.sql).toBe(
-      'select "id", "userId", "title", "description", "dueDate", "priority", "status", "createdAt", "updatedAt" ' +
+      'select "id", "userId", "title", "description", "dueDate", "priority", "status", "version", "createdAt", "updatedAt" ' +
         'from "tasks" where "tasks"."userId" = $1 order by "tasks"."updatedAt" desc limit $2'
     );
     expect(state.params).toEqual([owner, 500]);
@@ -194,24 +204,25 @@ describe("the SQL the task service really sends (ownership contract)", () => {
     await createTaskForUser(owner, editableFields);
 
     expect(state.sql).toBe(
-      'insert into "tasks" ("id", "userId", "title", "description", "dueDate", "priority", "status", "createdAt", "updatedAt") ' +
-        'values (default, $1, $2, $3, $4, $5, $6, default, default) returning "id"'
+      'insert into "tasks" ("id", "userId", "title", "description", "dueDate", "priority", "status", "version", "createdAt", "updatedAt") ' +
+        'values (default, $1, $2, $3, $4, $5, $6, default, default, default) returning "id"'
     );
     expect(state.params[0]).toBe(owner);
   });
 
-  it("update is scoped to id AND owner, with the owner check last", async () => {
+  it("update is scoped to id, owner AND expected version", async () => {
     const { db, state } = makeFakeDb({ rowCount: 1 });
     mockedGetDb.mockResolvedValue(db);
 
-    await updateTaskForUser(owner, 5, editableFields);
+    await updateTaskForUser(owner, 5, 3, editableFields);
 
     expect(state.sql).toContain('update "tasks" set');
     expect(state.sql).toMatch(
-      /where \("tasks"\."id" = \$\d+ and "tasks"\."userId" = \$\d+\)$/
+      /where \("tasks"\."id" = \$\d+ and "tasks"\."userId" = \$\d+ and "tasks"\."version" = \$\d+\)$/
     );
-    expect(state.params.at(-2)).toBe(5);
-    expect(state.params.at(-1)).toBe(owner);
+    expect(state.params.at(-3)).toBe(5);
+    expect(state.params.at(-2)).toBe(owner);
+    expect(state.params.at(-1)).toBe(3);
   });
 
   it("delete is scoped to id AND owner, with the owner check last", async () => {

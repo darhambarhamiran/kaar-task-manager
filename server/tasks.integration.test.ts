@@ -69,6 +69,7 @@ suite("task ownership integration (isolated database only)", () => {
 
     await ownerCaller.tasks.update({
       id: created.id,
+      expectedVersion: task!.version,
       title: "Private task revised",
       description: "Owner-only edit",
       dueDate: null,
@@ -86,6 +87,7 @@ suite("task ownership integration (isolated database only)", () => {
     await expect(
       otherCaller.tasks.update({
         id: created.id,
+        expectedVersion: task!.version,
         title: "Hijacked",
         description: null,
         dueDate: null,

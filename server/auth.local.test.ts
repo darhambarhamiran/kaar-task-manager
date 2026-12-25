@@ -18,6 +18,14 @@ import * as db from "./db";
 vi.mock("./db", () => ({
   createLocalUser: vi.fn(),
   getUserByEmailForLocalLogin: vi.fn(),
+  createPasswordResetToken: vi.fn(),
+  getPasswordResetToken: vi.fn(),
+  completePasswordReset: vi.fn(),
+}));
+
+vi.mock("./_core/mailer", () => ({
+  isMailerConfigured: vi.fn(() => true),
+  sendPasswordResetEmail: vi.fn(async () => true),
 }));
 
 const SECRET = "unit-test-signing-key-never-deployed";
@@ -86,6 +94,9 @@ afterEach(async () => {
   vi.restoreAllMocks();
   vi.mocked(db.createLocalUser).mockClear();
   vi.mocked(db.getUserByEmailForLocalLogin).mockClear();
+  vi.mocked(db.createPasswordResetToken).mockClear();
+  vi.mocked(db.getPasswordResetToken).mockClear();
+  vi.mocked(db.completePasswordReset).mockClear();
 });
 
 describe("password hashing", () => {
@@ -308,5 +319,72 @@ describe("login", () => {
       samesite: "None",
       httponly: true,
     });
+  });
+});
+
+describe("password recovery", () => {
+  it("forgot-password answers generically and stores only a token hash", async () => {
+    vi.stubEnv("APP_ORIGIN", "https://kaar.example");
+    vi.mocked(db.getUserByEmailForLocalLogin).mockResolvedValueOnce(
+      (await localUser()) as never
+    );
+    const known = await app("/api/auth/forgot-password", {
+      method: "POST",
+      body: JSON.stringify({ email: "rooya@example.com" }),
+    });
+    expect(known.status).toBe(200);
+    const knownBody = await known.json();
+
+    const call = vi.mocked(db.createPasswordResetToken).mock.calls[0];
+    expect(call?.[0]).toBe(1);
+    // SHA-256 hex, never the raw token that went into the email link.
+    expect(call?.[1]).toMatch(/^[0-9a-f]{64}$/);
+
+    vi.mocked(db.getUserByEmailForLocalLogin).mockResolvedValueOnce(undefined);
+    const unknown = await app("/api/auth/forgot-password", {
+      method: "POST",
+      body: JSON.stringify({ email: "nobody@example.com" }),
+    });
+    expect(unknown.status).toBe(200);
+    expect(await unknown.json()).toEqual(knownBody);
+  });
+
+  it("reset-password consumes a live token and rejects an expired one", async () => {
+    vi.mocked(db.getPasswordResetToken).mockResolvedValueOnce({
+      id: 9,
+      userId: 1,
+      tokenHash: "x".repeat(64),
+      expiresAt: new Date(Date.now() + 60_000),
+      usedAt: null,
+      createdAt: new Date(),
+    } as never);
+    vi.mocked(db.completePasswordReset).mockResolvedValueOnce(true);
+    const ok = await app("/api/auth/reset-password", {
+      method: "POST",
+      body: JSON.stringify({
+        token: "a".repeat(43),
+        password: "new-password-9",
+      }),
+    });
+    expect(ok.status).toBe(200);
+    const completeCall = vi.mocked(db.completePasswordReset).mock.calls[0];
+    expect(completeCall?.[2]).toMatch(/^scrypt:/);
+
+    vi.mocked(db.getPasswordResetToken).mockResolvedValueOnce({
+      id: 10,
+      userId: 1,
+      tokenHash: "y".repeat(64),
+      expiresAt: new Date(Date.now() - 60_000),
+      usedAt: null,
+      createdAt: new Date(),
+    } as never);
+    const expired = await app("/api/auth/reset-password", {
+      method: "POST",
+      body: JSON.stringify({
+        token: "b".repeat(43),
+        password: "new-password-9",
+      }),
+    });
+    expect(expired.status).toBe(400);
   });
 });

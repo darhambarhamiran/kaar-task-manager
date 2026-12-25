@@ -137,18 +137,20 @@ describe("required fields", () => {
 
 describe("id boundaries for update and delete", () => {
   it.each([0, -5, 2.5, Number.NaN])("rejects the id %s", id => {
-    expect(updateTaskSchema.safeParse({ ...validTask, id }).success).toBe(
-      false
-    );
+    expect(
+      updateTaskSchema.safeParse({ ...validTask, id, expectedVersion: 1 })
+        .success
+    ).toBe(false);
     expect(deleteTaskSchema.safeParse({ id }).success).toBe(false);
   });
 
   it.each([1, Number.MAX_SAFE_INTEGER])(
     "accepts the positive integer id %s",
     id => {
-      expect(updateTaskSchema.safeParse({ ...validTask, id }).success).toBe(
-        true
-      );
+      expect(
+        updateTaskSchema.safeParse({ ...validTask, id, expectedVersion: 1 })
+          .success
+      ).toBe(true);
       expect(deleteTaskSchema.safeParse({ id }).success).toBe(true);
     }
   );

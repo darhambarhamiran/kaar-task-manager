@@ -1,7 +1,7 @@
 import { and, eq, isNull, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/node-postgres";
 import pg from "pg";
-import { InsertUser, users } from "../drizzle/schema";
+import { InsertUser, passwordResetTokens, users } from "../drizzle/schema";
 import { ENV } from "./_core/env";
 
 // Neon closes an idle compute/socket after quiet periods. Keep this pool
@@ -316,6 +316,67 @@ export async function revokeUserSessions(openId: string): Promise<void> {
     .update(users)
     .set({ sessionVersion: sql`${users.sessionVersion} + 1` })
     .where(eq(users.openId, openId));
+}
+
+// --- Password recovery (standalone email accounts) ------------------------
+// Only token hashes reach this layer; the raw token lives in the email link.
+
+export async function createPasswordResetToken(
+  userId: number,
+  tokenHash: string,
+  expiresAt: Date
+): Promise<void> {
+  const db = await getDb();
+  if (!db) throw new Error("Database is not available");
+  // One live token per account: a new request kills earlier links.
+  await db
+    .delete(passwordResetTokens)
+    .where(eq(passwordResetTokens.userId, userId));
+  await db.insert(passwordResetTokens).values({ userId, tokenHash, expiresAt });
+}
+
+export async function getPasswordResetToken(tokenHash: string) {
+  const db = await getDb();
+  if (!db) return undefined;
+  const result = await db
+    .select()
+    .from(passwordResetTokens)
+    .where(eq(passwordResetTokens.tokenHash, tokenHash))
+    .limit(1);
+  return result.length > 0 ? result[0] : undefined;
+}
+
+// Marks the token used (only if still unused), sets the new password hash
+// and revokes every existing session in the same step. Returns false when
+// the token was already consumed by a concurrent request.
+export async function completePasswordReset(
+  tokenId: number,
+  userId: number,
+  passwordHash: string
+): Promise<boolean> {
+  const db = await getDb();
+  if (!db) throw new Error("Database is not available");
+  const claimed = await db
+    .update(passwordResetTokens)
+    .set({ usedAt: new Date() })
+    .where(
+      and(
+        eq(passwordResetTokens.id, tokenId),
+        isNull(passwordResetTokens.usedAt)
+      )
+    );
+  if (getAffectedRows(claimed) !== 1) return false;
+  await db
+    .update(users)
+    .set({
+      passwordHash,
+      sessionVersion: sql`${users.sessionVersion} + 1`,
+    })
+    .where(eq(users.id, userId));
+  await db
+    .delete(passwordResetTokens)
+    .where(eq(passwordResetTokens.userId, userId));
+  return true;
 }
 
 // TODO: add feature queries here as your schema grows.
