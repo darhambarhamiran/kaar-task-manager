@@ -1,7 +1,7 @@
 import {
   AXIOS_TIMEOUT_MS,
   COOKIE_NAME,
-  ONE_YEAR_MS,
+  SESSION_TTL_MS,
   decodeOAuthState,
 } from "@shared/const";
 import { ForbiddenError } from "@shared/_core/errors";
@@ -28,6 +28,8 @@ export type SessionPayload = {
   openId: string;
   appId: string;
   name: string;
+  // Revocation counter copied from users.sessionVersion at mint time.
+  sessionVersion?: number;
 };
 
 const EXCHANGE_TOKEN_PATH = `/webdev.v1.WebDevAuthPublicService/ExchangeToken`;
@@ -491,13 +493,18 @@ export class SDKServer {
    */
   async createSessionToken(
     openId: string,
-    options: { expiresInMs?: number; name?: string } = {}
+    options: {
+      expiresInMs?: number;
+      name?: string;
+      sessionVersion?: number;
+    } = {}
   ): Promise<string> {
     return this.signSession(
       {
         openId,
         appId: ENV.appId,
         name: options.name || "",
+        sessionVersion: options.sessionVersion ?? 0,
       },
       options
     );
@@ -508,7 +515,7 @@ export class SDKServer {
     options: { expiresInMs?: number } = {}
   ): Promise<string> {
     const issuedAt = Date.now();
-    const expiresInMs = options.expiresInMs ?? ONE_YEAR_MS;
+    const expiresInMs = options.expiresInMs ?? SESSION_TTL_MS;
     const expirationSeconds = Math.floor((issuedAt + expiresInMs) / 1000);
     const secretKey = this.getSessionSecret();
 
@@ -516,6 +523,7 @@ export class SDKServer {
       openId: payload.openId,
       appId: payload.appId,
       name: payload.name,
+      sv: payload.sessionVersion ?? 0,
     })
       .setProtectedHeader({ alg: "HS256", typ: "JWT" })
       .setIssuedAt(Math.floor(issuedAt / 1000))
@@ -523,9 +531,12 @@ export class SDKServer {
       .sign(secretKey);
   }
 
-  async verifySession(
-    cookieValue: string | undefined | null
-  ): Promise<{ openId: string; appId: string; name: string } | null> {
+  async verifySession(cookieValue: string | undefined | null): Promise<{
+    openId: string;
+    appId: string;
+    name: string;
+    sessionVersion: number | null;
+  } | null> {
     if (!cookieValue) {
       console.warn("[Auth] Missing session cookie");
       return null;
@@ -536,7 +547,7 @@ export class SDKServer {
       const { payload } = await jwtVerify(cookieValue, secretKey, {
         algorithms: ["HS256"],
       });
-      const { openId, appId, name } = payload as Record<string, unknown>;
+      const { openId, appId, name, sv } = payload as Record<string, unknown>;
 
       // appId must equal this deployment's project id. It may legitimately be
       // an empty string when no platform project is configured (standalone
@@ -555,6 +566,11 @@ export class SDKServer {
         openId,
         appId,
         name,
+        // Tokens minted before revocation existed carry no sv; null marks
+        // them so authenticateRequest can reject them instead of treating
+        // them as version 0 forever.
+        sessionVersion:
+          typeof sv === "number" && Number.isInteger(sv) && sv >= 0 ? sv : null,
       };
     } catch (error) {
       console.warn(
@@ -685,6 +701,15 @@ export class SDKServer {
       throw ForbiddenError("User not found");
     }
 
+    // Server-side revocation: logout bumps users.sessionVersion, so every
+    // token minted before it (including a stolen copy) stops working here.
+    if (
+      session.sessionVersion === null ||
+      session.sessionVersion !== (user.sessionVersion ?? 0)
+    ) {
+      throw ForbiddenError("Session revoked");
+    }
+
     let state = this.teamRoles.get(sessionUserId);
     if (state?.inFlight) {
       needsReread = true;
@@ -750,6 +775,7 @@ function buildCronUser(
     name: userInfo.name || "Manus Scheduled Task",
     email: null,
     passwordHash: null,
+    sessionVersion: 0,
     loginMethod: null,
     teamRole: null,
     role: "user",

@@ -5,11 +5,14 @@ name: بکاپ هفتگی دیتابیس و تمرین بازیابی (P0-3)
 #   2) بازگرداندن بکاپ به دیتابیسِ آزمایشی kaar_restore_test — فقط آزمایش؛ به دیتابیس اصلی چیزی نمی‌نویسد
 #   3) شمارش جدول‌ها و ردیف‌های بازگشته (scripts/db-drill-support.mjs)
 #   4) حذف دیتابیس آزمایشی (در هر حال، موفق یا ناموفق)
-#   5) نگهداری فایل بکاپ به‌عنوان Artifact (۳۰ روز) + ثبت گزارش ✅/❌ در issue شمارهٔ ۶
+#   5) رمزنگاری بکاپ با GPG و نگهداری فقط نسخهٔ رمزنگاری‌شده به‌عنوان Artifact (۷ روز)
+#      بدون Secret رمزنگاری، هیچ فایل بکاپی آپلود نمی‌شود (dump خام هرگز artifact نمی‌شود)
 #
 # پیش‌نیاز (یک‌بار برای همیشه):
 #   Settings ← Secrets and variables ← Actions ← New repository secret
 #   نام: DATABASE_URL — مقدار: رشتهٔ اتصال PostgreSQL دیتابیس Neon
+#   نام: BACKUP_ENCRYPTION_PASSPHRASE — عبارت عبور بلند و تصادفی برای رمزنگاری بکاپ
+#        (بدون آن تمرین بازیابی اجرا می‌شود ولی هیچ artifactی آپلود نمی‌شود)
 #   (مثل postgresql://user:pass@ep-xxx...neon.tech/neondb?sslmode=require)
 # تا این Secret تنظیم نشده باشد، اجرا با هشدار رد می‌شود و به issue گزارشی ارسال نمی‌شود.
 # مقدار DATABASE_URL (از جمله رمز داخلش) در هیچ مرحله‌ای چاپ نمی‌شود.
@@ -45,6 +48,7 @@ jobs:
         id: preflight
         env:
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          BACKUP_ENCRYPTION_PASSPHRASE: ${{ secrets.BACKUP_ENCRYPTION_PASSPHRASE }}
         run: |
           if [ -z "${DATABASE_URL:-}" ]; then
             echo "::warning::Secret «DATABASE_URL» هنوز تنظیم نشده است؛ بکاپ خودکار اجرا نشد."
@@ -52,6 +56,12 @@ jobs:
             echo "missing=true" >> "$GITHUB_OUTPUT"
           else
             echo "missing=false" >> "$GITHUB_OUTPUT"
+          fi
+          if [ -z "${BACKUP_ENCRYPTION_PASSPHRASE:-}" ]; then
+            echo "::warning::Secret «BACKUP_ENCRYPTION_PASSPHRASE» تنظیم نشده است؛ بکاپ خام هرگز آپلود نمی‌شود و این اجرا artifact نخواهد داشت."
+            echo "missing_encryption=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "missing_encryption=false" >> "$GITHUB_OUTPUT"
           fi
 
       - name: نصب pnpm (نسخه از package.json)
@@ -135,14 +145,28 @@ jobs:
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
         run: node scripts/db-drill-support.mjs drop
 
-      - name: نگهداری فایل بکاپ به‌عنوان Artifact (۳۰ روز)
-        if: always() && steps.backup.outcome == 'success'
+      - name: رمزنگاری بکاپ پیش از نگهداری (GPG AES-256)
+        id: encrypt
+        if: always() && steps.backup.outcome == 'success' && steps.preflight.outputs.missing_encryption == 'false'
+        env:
+          BACKUP_FILE: ${{ steps.backup.outputs.file }}
+          BACKUP_ENCRYPTION_PASSPHRASE: ${{ secrets.BACKUP_ENCRYPTION_PASSPHRASE }}
+        run: |
+          set -e
+          printf '%s' "$BACKUP_ENCRYPTION_PASSPHRASE" | gpg --batch --yes --pinentry-mode loopback \
+            --passphrase-fd 0 --symmetric --cipher-algo AES256 \
+            --output "${BACKUP_FILE}.gpg" "$BACKUP_FILE"
+          rm -f "$BACKUP_FILE"
+          test -s "${BACKUP_FILE}.gpg"
+
+      - name: نگهداری بکاپ رمزنگاری‌شده به‌عنوان Artifact (۷ روز)
+        if: always() && steps.encrypt.outcome == 'success'
         uses: actions/upload-artifact@v4
         with:
-          name: db-backup
-          path: backups/*.sql.gz
-          retention-days: 30
-          if-no-files-found: warn
+          name: db-backup-encrypted
+          path: backups/*.sql.gz.gpg
+          retention-days: 7
+          if-no-files-found: error
 
       - name: ثبت گزارش موفقیت در issue
         if: success() && steps.preflight.outputs.missing == 'false'
@@ -160,7 +184,7 @@ jobs:
               `- زمان اجرا: ${runDate}`,
               `- فایل بکاپ: \`${process.env.BACKUP_FILE}\` (${process.env.BACKUP_SIZE_MB} MB)`,
               '- تمرین بازیابی: بکاپ در دیتابیس آزمایشی `kaar_restore_test` بازگشت، جدول‌ها و ردیف‌ها شمرده شد و سپس دیتابیس آزمایشی حذف شد.',
-              '- فایل بکاپ تا ۳۰ روز به‌عنوان Artifact همین اجرا قابل دانلود است.',
+              '- فقط نسخهٔ رمزنگاری‌شدهٔ بکاپ (GPG) تا ۷ روز به‌عنوان Artifact همین اجرا نگهداری می‌شود؛ dump خام آپلود نشده است.',
               '',
               `[گزارش اجرا](${runUrl})`,
             ].join('\n');

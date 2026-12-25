@@ -1,4 +1,4 @@
-import { TRPCError } from "@trpc/server";
+import { revokeUserSessions } from "./db";
 import { COOKIE_NAME } from "@shared/const";
 import { getSessionCookieOptions } from "./_core/cookies";
 import { protectedProcedure, publicProcedure, router } from "./_core/trpc";
@@ -11,20 +11,50 @@ import {
 import {
   createTaskSchema,
   deleteTaskSchema,
+  listTasksSchema,
   updateTaskSchema,
 } from "./taskSchemas";
 
 export const appRouter = router({
   auth: router({
-    me: publicProcedure.query(opts => opts.ctx.user),
-    logout: publicProcedure.mutation(({ ctx }) => {
+    // Never hand the raw user row to the client: it carries passwordHash and
+    // sessionVersion, which have no business leaving the server.
+    me: publicProcedure.query(opts => {
+      const user = opts.ctx.user;
+      if (!user) return null;
+      return {
+        id: user.id,
+        openId: user.openId,
+        name: user.name,
+        email: user.email,
+        loginMethod: user.loginMethod,
+        teamRole: user.teamRole,
+        role: user.role,
+        createdAt: user.createdAt,
+        updatedAt: user.updatedAt,
+        lastSignedIn: user.lastSignedIn,
+      };
+    }),
+    logout: publicProcedure.mutation(async ({ ctx }) => {
+      // Revoke server-side first: bumping sessionVersion invalidates every
+      // token minted so far, not just the cookie this browser presents.
+      if (ctx.user && !ctx.user.isCron) {
+        try {
+          await revokeUserSessions(ctx.user.openId);
+        } catch {
+          // Cookie is still cleared below; a DB failure must not trap the
+          // user in a session they asked to end.
+        }
+      }
       const cookieOptions = getSessionCookieOptions(ctx.req);
       ctx.res.clearCookie(COOKIE_NAME, { ...cookieOptions, maxAge: -1 });
       return { success: true } as const;
     }),
   }),
   tasks: router({
-    list: protectedProcedure.query(({ ctx }) => listTasksForUser(ctx.user.id)),
+    list: protectedProcedure
+      .input(listTasksSchema)
+      .query(({ ctx, input }) => listTasksForUser(ctx.user.id, input ?? {})),
     create: protectedProcedure
       .input(createTaskSchema)
       .mutation(async ({ ctx, input }) => {

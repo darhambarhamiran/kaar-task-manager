@@ -1,5 +1,8 @@
 export const COOKIE_NAME = "webdev_app_session";
-export const ONE_YEAR_MS = 1000 * 60 * 60 * 24 * 365;
+// Sessions are deliberately bounded: a stolen cookie must not stay useful
+// for a year. Logout additionally bumps users.sessionVersion (server-side
+// revocation), so even this window can be cut short immediately.
+export const SESSION_TTL_MS = 1000 * 60 * 60 * 24 * 30;
 export const AXIOS_TIMEOUT_MS = 30_000;
 export const UNAUTHED_ERR_MSG = "Please login (10001)";
 export const NOT_ADMIN_ERR_MSG = "You do not have required permission (10002)";

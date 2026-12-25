@@ -1,6 +1,6 @@
 import {
   COOKIE_NAME,
-  ONE_YEAR_MS,
+  SESSION_TTL_MS,
   OAUTH_STATE_COOKIE,
   decodeOAuthState,
   encodeOAuthState,
@@ -10,6 +10,7 @@ import { randomUUID } from "crypto";
 import type { Express, Request, Response } from "express";
 import { getSessionCookieOptions } from "./cookies";
 import { ENV } from "./env";
+import { getUserByOpenId } from "../db";
 import { classifyAuthError, sdk, type OAuthUser } from "./sdk";
 
 function getQueryParam(req: Request, key: string): string | undefined {
@@ -20,7 +21,13 @@ function getQueryParam(req: Request, key: string): string | undefined {
 // The platform proxy hands over an internal Host and scheme: the browser's
 // origin is HTTPS on X-Forwarded-Host. Only a direct loopback request is HTTP.
 export function forwardedHost(req: Request): string {
-  return String(req.headers["x-forwarded-host"] ?? req.headers.host ?? "")
+  // With PUBLIC_HOSTS set, the forwarded host is validated against an
+  // allowlist before use, so it may be read even without a trusted proxy.
+  const forwarded =
+    ENV.trustProxy || ENV.publicHosts.length > 0
+      ? req.headers["x-forwarded-host"]
+      : undefined;
+  return String(forwarded ?? req.headers.host ?? "")
     .split(",")[0]
     .trim();
 }
@@ -46,12 +53,14 @@ export async function finishLogin(
   req: Request,
   res: Response,
   user: OAuthUser,
-  sessionMs = ONE_YEAR_MS
+  sessionMs = SESSION_TTL_MS
 ) {
   await sdk.syncOAuthUser(user);
+  const stored = await getUserByOpenId(user.openId);
   const sessionToken = await sdk.createSessionToken(user.openId, {
     name: user.name || "",
     expiresInMs: sessionMs,
+    sessionVersion: stored?.sessionVersion ?? 0,
   });
   res.cookie(COOKIE_NAME, sessionToken, {
     ...getSessionCookieOptions(req),

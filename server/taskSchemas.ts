@@ -31,4 +31,11 @@ export const deleteTaskSchema = z.object({
   id: z.number().int().positive(),
 });
 
+export const listTasksSchema = z
+  .object({
+    limit: z.number().int().min(1).max(500).optional(),
+    offset: z.number().int().min(0).max(100_000).optional(),
+  })
+  .optional();
+
 export type TaskFieldsInput = z.infer<typeof taskFieldsSchema>;

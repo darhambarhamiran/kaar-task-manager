@@ -950,6 +950,7 @@ describe("server-owned team role", () => {
       openId: token!,
       appId: "project-test",
       name: "User",
+      sessionVersion: 0,
     }));
     const req = (id: string) =>
       ({

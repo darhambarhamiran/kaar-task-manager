@@ -24,6 +24,7 @@ function runGuard(headers: Record<string, string>, method = "POST") {
 }
 
 describe("منطق originGuard", () => {
+  afterEach(() => vi.unstubAllEnvs());
   it("درخواست هم‌مبدأ با Host عبور می‌کند", () => {
     const r = runGuard({
       host: "app.local:3000",
@@ -62,6 +63,7 @@ describe("منطق originGuard", () => {
   });
 
   it("میزبان کانونی از X-Forwarded-Host خوانده می‌شود (پیش‌نمایش پشت پراکسی)", () => {
+    vi.stubEnv("TRUST_PROXY", "1");
     const r = runGuard({
       host: "internal.local:3210",
       "x-forwarded-host": "app.public.example",
@@ -71,11 +73,24 @@ describe("منطق originGuard", () => {
   });
 
   it("X-Forwarded-Host چندمقداری: مقدار اول ملاک است", () => {
+    vi.stubEnv("TRUST_PROXY", "1");
     expect(
       canonicalRequestHost({
         headers: { "x-forwarded-host": ["a.example", "b.example"] },
       } as Request)
     ).toBe("a.example");
+  });
+
+  it("بدون پراکسی معتمد، X-Forwarded-Host جعلی نادیده گرفته می‌شود", () => {
+    vi.stubEnv("TRUST_PROXY", "0");
+    vi.stubEnv("MANUS_PROJECT_ID", "");
+    const r = runGuard({
+      host: "app.local:3000",
+      "x-forwarded-host": "evil.example",
+      origin: "https://evil.example",
+    });
+    expect(r.nextCalled).toBe(false);
+    expect(r.status).toBe(403);
   });
 
   it("نبود هر دو هدر میزبان، مبدأ را رد می‌کند", () => {

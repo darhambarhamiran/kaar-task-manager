@@ -22,6 +22,8 @@ function createAuthContext(): {
     email: "sample@example.com",
     name: "Sample User",
     loginMethod: "manus",
+    passwordHash: "scrypt:must-never-leave-the-server",
+    sessionVersion: 3,
     teamRole: null,
     role: "user",
     createdAt: new Date(),
@@ -62,5 +64,12 @@ describe("auth.logout", () => {
       httpOnly: true,
       path: "/",
     });
+  });
+  it("auth.me never exposes passwordHash or sessionVersion", async () => {
+    const { ctx } = createAuthContext();
+    const me = await appRouter.createCaller(ctx).auth.me();
+    expect(me).toMatchObject({ openId: "sample-user", role: "user" });
+    expect(me && "passwordHash" in me).toBe(false);
+    expect(me && "sessionVersion" in me).toBe(false);
   });
 });

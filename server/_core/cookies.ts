@@ -1,9 +1,13 @@
 import type { CookieOptions, Request } from "express";
+import { ENV } from "./env";
 
 // A direct loopback request: the browser talks to the app over plain HTTP on
 // the developer's own machine (standalone sign-in without the platform proxy).
 function isLoopback(req: Request): boolean {
-  const host = String(req.headers["x-forwarded-host"] ?? req.headers.host ?? "")
+  const forwarded = ENV.trustProxy
+    ? req.headers["x-forwarded-host"]
+    : undefined;
+  const host = String(forwarded ?? req.headers.host ?? "")
     .split(",")[0]
     .trim();
   return /^(localhost|127\.0\.0\.1)(:\d+)?$/.test(host);

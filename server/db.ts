@@ -1,4 +1,4 @@
-import { and, eq, isNull } from "drizzle-orm";
+import { and, eq, isNull, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/node-postgres";
 import pg from "pg";
 import { InsertUser, users } from "../drizzle/schema";
@@ -305,6 +305,17 @@ export async function createLocalUser(
     );
     throw error;
   }
+}
+
+// Logout revocation: atomically bump the counter every outstanding session
+// token is checked against (see sdk.authenticateRequest).
+export async function revokeUserSessions(openId: string): Promise<void> {
+  const db = await getDb();
+  if (!db) throw new Error("Database is not available");
+  await db
+    .update(users)
+    .set({ sessionVersion: sql`${users.sessionVersion} + 1` })
+    .where(eq(users.openId, openId));
 }
 
 // TODO: add feature queries here as your schema grows.

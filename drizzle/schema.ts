@@ -31,6 +31,10 @@ export const users = pgTable(
     // Nullable on purpose: platform OAuth users never get one, and adding the
     // column must not change their inserts or syncs in any way.
     passwordHash: text("passwordHash"),
+    // Bumped on logout; session JWTs carry the version they were minted with
+    // and are rejected once it no longer matches, which makes logout revoke
+    // every previously issued token instead of only clearing one cookie.
+    sessionVersion: integer("sessionVersion").default(0).notNull(),
     loginMethod: varchar("loginMethod", { length: 64 }),
     teamRole: varchar("teamRole", { length: 64 }),
     role: roleEnum("role").default("user").notNull(),

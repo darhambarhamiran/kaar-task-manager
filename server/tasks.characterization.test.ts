@@ -182,9 +182,9 @@ describe("the SQL the task service really sends (ownership contract)", () => {
 
     expect(state.sql).toBe(
       'select "id", "userId", "title", "description", "dueDate", "priority", "status", "createdAt", "updatedAt" ' +
-        'from "tasks" where "tasks"."userId" = $1 order by "tasks"."updatedAt" desc'
+        'from "tasks" where "tasks"."userId" = $1 order by "tasks"."updatedAt" desc limit $2'
     );
-    expect(state.params).toEqual([owner]);
+    expect(state.params).toEqual([owner, 500]);
   });
 
   it("insert writes the task with the owner id as its first parameter", async () => {

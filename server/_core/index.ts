@@ -32,6 +32,33 @@ async function startServer() {
   app.use((_req, res, next) => {
     res.set("X-Content-Type-Options", "nosniff");
     res.set("Referrer-Policy", "strict-origin-when-cross-origin");
+    res.set(
+      "Permissions-Policy",
+      "camera=(), microphone=(), geolocation=(), payment=()"
+    );
+    if (process.env.NODE_ENV === "production") {
+      // HSTS + CSP only in production: Vite dev/HMR needs inline/eval and ws.
+      // frame-ancestors is intentionally omitted so the platform Preview can
+      // still embed the app in its cross-site iframe.
+      res.set(
+        "Strict-Transport-Security",
+        "max-age=31536000; includeSubDomains"
+      );
+      res.set(
+        "Content-Security-Policy",
+        [
+          "default-src 'self'",
+          "script-src 'self'",
+          "style-src 'self' 'unsafe-inline'",
+          "img-src 'self' data:",
+          "font-src 'self' data:",
+          "connect-src 'self'",
+          "object-src 'none'",
+          "base-uri 'self'",
+          "form-action 'self'",
+        ].join("; ")
+      );
+    }
     next();
   });
   app.get("/api/health", (_req, res) => res.json({ status: "ok" }));

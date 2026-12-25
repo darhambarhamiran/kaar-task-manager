@@ -1,4 +1,5 @@
 import type { NextFunction, Request, Response } from "express";
+import { ENV } from "./env";
 
 /**
  * CSRF defense for state-changing requests.
@@ -21,11 +22,13 @@ function firstHeader(value: string | string[] | undefined): string | undefined {
 }
 
 export function canonicalRequestHost(req: Request): string {
-  return (
-    firstHeader(req.headers["x-forwarded-host"]) ??
-    firstHeader(req.headers.host) ??
-    ""
-  );
+  // X-Forwarded-Host is client-spoofable unless a trusted proxy overwrites
+  // it; trusting it unconditionally would let a cross-site POST claim the
+  // attacker's origin as the canonical host and pass the CSRF check.
+  const forwarded = ENV.trustProxy
+    ? firstHeader(req.headers["x-forwarded-host"])
+    : undefined;
+  return forwarded ?? firstHeader(req.headers.host) ?? "";
 }
 
 export function originGuard(

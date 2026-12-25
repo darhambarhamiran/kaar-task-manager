@@ -26,13 +26,27 @@ async function requireDb() {
   return db;
 }
 
-export async function listTasksForUser(userId: number) {
+export const MAX_TASKS_PER_PAGE = 500;
+
+export async function listTasksForUser(
+  userId: number,
+  options: { limit?: number; offset?: number } = {}
+) {
   const db = await requireDb();
+  // Bounded response: one account must not be able to grow a single list
+  // reply without limit. Callers page with limit/offset beyond the cap.
+  const limit = Math.min(
+    Math.max(1, Math.floor(options.limit ?? MAX_TASKS_PER_PAGE)),
+    MAX_TASKS_PER_PAGE
+  );
+  const offset = Math.max(0, Math.floor(options.offset ?? 0));
   return db
     .select()
     .from(tasks)
     .where(eq(tasks.userId, userId))
-    .orderBy(desc(tasks.updatedAt));
+    .orderBy(desc(tasks.updatedAt))
+    .limit(limit)
+    .offset(offset);
 }
 
 export async function createTaskForUser(userId: number, fields: TaskFields) {

@@ -27,6 +27,17 @@ export const ENV = {
   get isProduction() {
     return process.env.NODE_ENV === "production";
   },
+  // Forwarded headers (X-Forwarded-For / X-Forwarded-Host) are only trusted
+  // when a proxy we control sets/strips them. The Manus platform always sits
+  // behind such a proxy, so its presence implies trust; standalone hosting
+  // must opt in explicitly with TRUST_PROXY=1, otherwise any client could
+  // spoof its IP (rate-limit bypass) or host (cookie/origin confusion).
+  get trustProxy() {
+    const raw = process.env.TRUST_PROXY?.trim().toLowerCase();
+    if (raw === "1" || raw === "true") return true;
+    if (raw === "0" || raw === "false") return false;
+    return Boolean(process.env.MANUS_PROJECT_ID);
+  },
   get forgeApiUrl() {
     return process.env.MANUS_API_URL ?? "";
   },
@@ -47,6 +58,15 @@ export function assertStartupEnv(): void {
   // لحظه روشن شود تا بعد از استقرار کشف نشود.
   if (process.env.NODE_ENV === "production" && !process.env.MANUS_JWT_SECRET) {
     problems.push("MANUS_JWT_SECRET — رمز امضای نشست");
+  }
+  if (
+    process.env.NODE_ENV === "production" &&
+    process.env.MANUS_JWT_SECRET &&
+    process.env.MANUS_JWT_SECRET.length < 32
+  ) {
+    problems.push(
+      "MANUS_JWT_SECRET — رمز امضای نشست باید دست‌کم ۳۲ نویسه باشد (openssl rand -hex 32)"
+    );
   }
   if (problems.length > 0) {
     throw new Error(

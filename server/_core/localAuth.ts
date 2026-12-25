@@ -1,9 +1,11 @@
-import { COOKIE_NAME, ONE_YEAR_MS } from "@shared/const";
-import { randomBytes, randomUUID, scryptSync, timingSafeEqual } from "crypto";
+import { COOKIE_NAME, SESSION_TTL_MS } from "@shared/const";
+import { randomBytes, randomUUID, scrypt, timingSafeEqual } from "crypto";
+import { promisify } from "util";
 import type { Express, Request, Response } from "express";
 import { z } from "zod";
 import * as db from "../db";
 import { getSessionCookieOptions } from "./cookies";
+import { ENV } from "./env";
 import { classifyAuthError, sdk } from "./sdk";
 
 /**
@@ -20,26 +22,38 @@ import { classifyAuthError, sdk } from "./sdk";
  * Hashes are never logged and never leave the server.
  */
 
-const SCRYPT_N = 1 << 14; // 16384
+const SCRYPT_N = 1 << 15; // 32768 (params are stored per-hash, old hashes still verify)
 const SCRYPT_R = 8;
 const SCRYPT_P = 1;
 const KEY_LENGTH = 64;
 const SALT_LENGTH = 16;
 
-export function hashPassword(password: string): string {
+const scryptAsync = promisify(scrypt) as (
+  password: string,
+  salt: string,
+  keyLength: number,
+  options: { N: number; r: number; p: number; maxmem: number }
+) => Promise<Buffer>;
+
+// Async on purpose: the synchronous variant blocks the event loop for the
+// whole KDF on every login/register, which is a cheap CPU-DoS amplifier.
+export async function hashPassword(password: string): Promise<string> {
   const salt = randomBytes(SALT_LENGTH).toString("hex");
-  const hash = scryptSync(password, salt, KEY_LENGTH, {
-    N: SCRYPT_N,
-    r: SCRYPT_R,
-    p: SCRYPT_P,
-  }).toString("hex");
+  const hash = (
+    await scryptAsync(password, salt, KEY_LENGTH, {
+      N: SCRYPT_N,
+      r: SCRYPT_R,
+      p: SCRYPT_P,
+      maxmem: 128 * 1024 * 1024,
+    })
+  ).toString("hex");
   return `scrypt:${SCRYPT_N}:${SCRYPT_R}:${SCRYPT_P}:${salt}:${hash}`;
 }
 
-export function verifyPassword(
+export async function verifyPassword(
   password: string,
   stored: string | null | undefined
-): boolean {
+): Promise<boolean> {
   if (typeof stored !== "string") return false;
   const parts = stored.split(":");
   if (parts.length !== 6 || parts[0] !== "scrypt") return false;
@@ -49,16 +63,32 @@ export function verifyPassword(
   const p = Number(pRaw);
   if (!Number.isInteger(n) || !Number.isInteger(r) || !Number.isInteger(p))
     return false;
+  // Bound stored parameters: a crafted/corrupt hash row must not be able to
+  // make verification allocate unbounded memory or burn unbounded CPU.
+  if (n < 1 << 14 || n > 1 << 17 || (n & (n - 1)) !== 0) return false;
+  if (r !== 8 || p !== 1) return false;
   if (!/^[0-9a-f]{32}$/.test(salt)) return false;
   const expected = Buffer.from(expectedHex, "hex");
-  if (expected.length === 0) return false;
+  if (expected.length !== KEY_LENGTH) return false;
   try {
-    const actual = scryptSync(password, salt, expected.length, { N: n, r, p });
+    const actual = await scryptAsync(password, salt, expected.length, {
+      N: n,
+      r,
+      p,
+      maxmem: 256 * 1024 * 1024,
+    });
     return timingSafeEqual(actual, expected);
   } catch {
     return false;
   }
 }
+
+// Verified against when the email is unknown (or has no local password), so
+// login timing does not reveal whether an account exists. The plaintext was
+// random and discarded; this hash can never match a real password attempt
+// in practice, and its result is ignored by the caller.
+const DUMMY_PASSWORD_HASH =
+  "scrypt:32768:8:1:198754a68b112e51a800ac4b809515f9:df56d88497b23e09ec2dd7b2577a6a27b6e1267d173ec7a137ff8c876b8f005822d0d8e9c3191d9705d609ba4feb4439e96fa203e97ffd1900f97f72b3ba98a4";
 
 // --- Input contract -------------------------------------------------------
 
@@ -135,12 +165,15 @@ export function resetLoginRateLimits(): void {
   lastPrune = 0;
 }
 
-function clientKey(req: Request, scope: string): string {
-  const forwarded = req.headers["x-forwarded-for"];
+function clientKey(req: Request): string {
+  // One shared IP budget across register+login (separate scopes would double
+  // it), and X-Forwarded-For is only believed behind a trusted proxy —
+  // otherwise an attacker rotates the header to reset the limit at will.
+  const forwarded = ENV.trustProxy ? req.headers["x-forwarded-for"] : undefined;
   const first =
     typeof forwarded === "string" ? forwarded.split(",")[0].trim() : undefined;
-  const ip = first || req.ip || "unknown";
-  return `${scope}:${ip}`;
+  const ip = first || req.ip || req.socket?.remoteAddress || "unknown";
+  return `auth-ip:${ip}`;
 }
 
 function tooManyAttempts(res: Response): void {
@@ -159,7 +192,7 @@ export function registerLocalAuthRoutes(app: Express): void {
   app.post("/api/auth/register", async (req: Request, res: Response) => {
     const now = Date.now();
     prune(now);
-    const ipKey = clientKey(req, "register");
+    const ipKey = clientKey(req);
     if (exceeded(ipKey, now, MAX_ATTEMPTS_PER_IP)) {
       tooManyAttempts(res);
       return;
@@ -183,7 +216,7 @@ export function registerLocalAuthRoutes(app: Express): void {
           openId,
           name,
           email,
-          passwordHash: hashPassword(parsed.data.password),
+          passwordHash: await hashPassword(parsed.data.password),
           loginMethod: "local",
           teamRole: null,
           lastSignedIn: new Date(),
@@ -202,11 +235,13 @@ export function registerLocalAuthRoutes(app: Express): void {
     }
 
     try {
-      // Same session cookie and one-year TTL the OAuth flow issues.
-      const token = await sdk.createSessionToken(openId, { name: name ?? "" });
+      const token = await sdk.createSessionToken(openId, {
+        name: name ?? "",
+        sessionVersion: 0,
+      });
       res.cookie(COOKIE_NAME, token, {
         ...getSessionCookieOptions(req),
-        maxAge: ONE_YEAR_MS,
+        maxAge: SESSION_TTL_MS,
       });
       res.status(201).json({ ok: true, email, name });
     } catch (error) {
@@ -220,7 +255,7 @@ export function registerLocalAuthRoutes(app: Express): void {
   app.post("/api/auth/login", async (req: Request, res: Response) => {
     const now = Date.now();
     prune(now);
-    const ipKey = clientKey(req, "login");
+    const ipKey = clientKey(req);
     if (exceeded(ipKey, now, MAX_ATTEMPTS_PER_IP)) {
       tooManyAttempts(res);
       return;
@@ -251,10 +286,11 @@ export function registerLocalAuthRoutes(app: Express): void {
       return;
     }
 
-    if (
-      !user?.passwordHash ||
-      !verifyPassword(parsed.data.password, user.passwordHash)
-    ) {
+    const passwordOk = await verifyPassword(
+      parsed.data.password,
+      user?.passwordHash ?? DUMMY_PASSWORD_HASH
+    );
+    if (!user?.passwordHash || !passwordOk) {
       // Same message for unknown address and wrong password: never reveal
       // which one failed. The failure counts against the address only.
       record(emailKey, now);
@@ -265,10 +301,11 @@ export function registerLocalAuthRoutes(app: Express): void {
     try {
       const token = await sdk.createSessionToken(user.openId, {
         name: user.name ?? "",
+        sessionVersion: user.sessionVersion ?? 0,
       });
       res.cookie(COOKIE_NAME, token, {
         ...getSessionCookieOptions(req),
-        maxAge: ONE_YEAR_MS,
+        maxAge: SESSION_TTL_MS,
       });
       res.status(200).json({ ok: true, email, name: user.name });
     } catch (error) {

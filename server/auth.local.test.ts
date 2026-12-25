@@ -52,12 +52,13 @@ const setCookies = (response: Response): SetCookie[] =>
     return { name, value, options };
   });
 
-const localUser = (overrides: Partial<Record<string, unknown>> = {}) => ({
+const localUser = async (overrides: Partial<Record<string, unknown>> = {}) => ({
   id: 1,
   openId: "local_abc123",
   name: "رویا",
   email: "rooya@example.com",
-  passwordHash: hashPassword("correct-horse-9"),
+  passwordHash: await hashPassword("correct-horse-9"),
+  sessionVersion: 0,
   loginMethod: "local",
   teamRole: null,
   role: "user",
@@ -88,23 +89,26 @@ afterEach(async () => {
 });
 
 describe("password hashing", () => {
-  it("round-trips a password and rejects wrong or malformed values", () => {
-    const stored = hashPassword("گذرواژهٔ-امن-۱۲۳");
-    expect(stored.startsWith("scrypt:")).toBe(true);
+  it("round-trips a password and rejects wrong or malformed values", async () => {
+    const stored = await hashPassword("گذرواژهٔ-امن-۱۲۳");
+    expect(stored.startsWith("scrypt:32768:")).toBe(true);
     expect(stored).not.toContain("گذرواژهٔ-امن-۱۲۳");
-    expect(verifyPassword("گذرواژهٔ-امن-۱۲۳", stored)).toBe(true);
-    expect(verifyPassword("گذرواژهٔ-امن-۱۲۳ ", stored)).toBe(false);
-    expect(verifyPassword("گذرواژهٔ-امن-۱۲۴", stored)).toBe(false);
-    expect(verifyPassword("x", "garbage")).toBe(false);
-    expect(verifyPassword("x", null)).toBe(false);
+    expect(await verifyPassword("گذرواژهٔ-امن-۱۲۳", stored)).toBe(true);
+    expect(await verifyPassword("گذرواژهٔ-امن-۱۲۳ ", stored)).toBe(false);
+    expect(await verifyPassword("گذرواژهٔ-امن-۱۲۴", stored)).toBe(false);
+    expect(await verifyPassword("x", "garbage")).toBe(false);
+    expect(await verifyPassword("x", null)).toBe(false);
     expect(
-      verifyPassword("x", "scrypt:1:1:1:deadbeefdeadbeefdeadbeefdeadbeef:zzzz")
+      await verifyPassword(
+        "x",
+        "scrypt:1:1:1:deadbeefdeadbeefdeadbeefdeadbeef:zzzz"
+      )
     ).toBe(false);
   });
 
-  it("salts every hash so equal passwords never look equal", () => {
-    expect(hashPassword("same-password-8")).not.toBe(
-      hashPassword("same-password-8")
+  it("salts every hash so equal passwords never look equal", async () => {
+    expect(await hashPassword("same-password-8")).not.toBe(
+      await hashPassword("same-password-8")
     );
   });
 });
@@ -201,7 +205,7 @@ describe("register", () => {
 describe("login", () => {
   it("signs in the matching local account and issues the same session cookie", async () => {
     vi.mocked(db.getUserByEmailForLocalLogin).mockResolvedValueOnce(
-      localUser() as never
+      (await localUser()) as never
     );
     const response = await app("/api/auth/login", {
       method: "POST",
@@ -250,7 +254,7 @@ describe("login", () => {
     expect(unknown.status).toBe(401);
 
     vi.mocked(db.getUserByEmailForLocalLogin).mockResolvedValueOnce(
-      localUser() as never
+      (await localUser()) as never
     );
     const wrong = await app("/api/auth/login", {
       method: "POST",
@@ -286,8 +290,9 @@ describe("login", () => {
   });
 
   it("keeps proxy (non-loopback) cookies Secure and cross-site, like the OAuth flow", async () => {
+    vi.stubEnv("TRUST_PROXY", "1");
     vi.mocked(db.getUserByEmailForLocalLogin).mockResolvedValueOnce(
-      localUser() as never
+      (await localUser()) as never
     );
     const response = await app("/api/auth/login", {
       method: "POST",
