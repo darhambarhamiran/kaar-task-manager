@@ -1,7 +1,7 @@
 name: بکاپ هفتگی دیتابیس و تمرین بازیابی (P0-3)
 
 # بکاپ کامل دیتابیس + تمرین بازیابی (Drill) خودکار، طبق issue شمارهٔ ۶:
-#   1) بکاپ با mysqldump --single-transaction و فشرده‌سازی gzip (scripts/db-backup.mjs)
+#   1) بکاپ با pg_dump و فشرده‌سازی gzip (scripts/db-backup.mjs)
 #   2) بازگرداندن بکاپ به دیتابیسِ آزمایشی kaar_restore_test — فقط آزمایش؛ به دیتابیس اصلی چیزی نمی‌نویسد
 #   3) شمارش جدول‌ها و ردیف‌های بازگشته (scripts/db-drill-support.mjs)
 #   4) حذف دیتابیس آزمایشی (در هر حال، موفق یا ناموفق)
@@ -9,12 +9,10 @@ name: بکاپ هفتگی دیتابیس و تمرین بازیابی (P0-3)
 #
 # پیش‌نیاز (یک‌بار برای همیشه):
 #   Settings ← Secrets and variables ← Actions ← New repository secret
-#   نام: DATABASE_URL — مقدار: همان رشتهٔ اتصال mysql که برنامه با آن وصل می‌شود.
+#   نام: DATABASE_URL — مقدار: رشتهٔ اتصال PostgreSQL دیتابیس Neon
+#   (مثل postgresql://user:pass@ep-xxx...neon.tech/neondb?sslmode=require)
 # تا این Secret تنظیم نشده باشد، اجرا با هشدار رد می‌شود و به issue گزارشی ارسال نمی‌شود.
 # مقدار DATABASE_URL (از جمله رمز داخلش) در هیچ مرحله‌ای چاپ نمی‌شود.
-#
-# توجه: بعد از مرج شدن، اگر «Run workflow» در تب Actions بلافاصله دیده نشد یا اجرای دستی
-# خطای 404 داد، چند دقیقه صبر کن — ایندکس workflow جدید در گیت‌هاب کمی طول می‌کشد.
 
 on:
   schedule:
@@ -71,13 +69,29 @@ jobs:
         if: steps.preflight.outputs.missing == 'false'
         run: pnpm install --frozen-lockfile
 
-      - name: اطمینان از وجود mysqldump
+      - name: اطمینان از هم‌نسخه بودن pg_dump با سرور
+        # pg_dump از سرورِ جدیدتر امتناع می‌کند؛ پس اگر کلاینت رانر قدیمی‌تر بود،
+        # کلاینت هم‌نسخه از مخزن PGDG نصب می‌شود.
         if: steps.preflight.outputs.missing == 'false'
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
         run: |
-          if ! command -v mysqldump >/dev/null 2>&1; then
+          set -e
+          SRV_MAJOR=$(psql "$DATABASE_URL" -Atqc "show server_version_num" | cut -c1-2)
+          CLIENT_MAJOR=$(pg_dump --version | grep -oE '[0-9]+' | head -1)
+          echo "server_major=$SRV_MAJOR client_major=$CLIENT_MAJOR"
+          if [ "$CLIENT_MAJOR" -lt "$SRV_MAJOR" ]; then
+            echo "::notice::pg_dump نسخهٔ $CLIENT_MAJOR برای سرور نسخهٔ $SRV_MAJOR قدیمی است؛ کلاینت هم‌نسخه نصب می‌شود."
             sudo apt-get update -qq
-            sudo apt-get install -y -qq mysql-client
+            sudo apt-get install -y -qq "postgresql-client-${SRV_MAJOR}" 2>/dev/null || {
+              curl -fsS -o /tmp/pgdg.asc https://www.postgresql.org/media/keys/ACCC4CF8.asc
+              sudo gpg --dearmor --yes -o /usr/share/keyrings/pgdg.gpg /tmp/pgdg.asc
+              echo "deb [signed-by=/usr/share/keyrings/pgdg.gpg] http://apt.postgresql.org/pub/repos/apt $(lsb_release -cs)-pgdg main" | sudo tee /etc/apt/sources.list.d/pgdg.list
+              sudo apt-get update -qq
+              sudo apt-get install -y -qq "postgresql-client-${SRV_MAJOR}"
+            }
           fi
+          pg_dump --version
 
       - name: گام ۱ — بکاپ کامل دیتابیس
         id: backup
@@ -104,9 +118,9 @@ jobs:
           BACKUP_FILE: ${{ steps.backup.outputs.file }}
           DATABASE_URL_SECRET: ${{ secrets.DATABASE_URL }}
         run: |
-          # فقط نام دیتابیس در انتهای رشتهٔ اتصال به kaar_restore_test تغییر می‌کند؛
-          # رشتهٔ اتصال (و رمز داخلش) در هیچ جایی چاپ نمی‌شود.
-          export DATABASE_URL="${DATABASE_URL_SECRET%/*}/kaar_restore_test"
+          # فقط نام دیتابیس در مسیر رشتهٔ اتصال به kaar_restore_test تغییر می‌کند؛
+          # پارامترهای کوئری (مثل sslmode) حفظ می‌شوند و رشتهٔ اتصال در هیچ جایی چاپ نمی‌شود.
+          export DATABASE_URL="$(DATABASE_URL="$DATABASE_URL_SECRET" node -e 'const u=new URL(process.env.DATABASE_URL);u.pathname="/kaar_restore_test";process.stdout.write(u.toString())')"
           node scripts/db-restore.mjs "$BACKUP_FILE" --yes
 
       - name: گام ۴ — شمارش جدول‌ها و ردیف‌های بازگشته
