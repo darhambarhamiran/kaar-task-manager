@@ -16,6 +16,14 @@ export const ENV = {
   get ownerOpenId() {
     return process.env.OWNER_OPEN_ID ?? "";
   },
+  // میزبان‌های عمومی مجاز برای ساختن redirectUri آبشار OAuth (اختیاری).
+  // با کاما جدا می‌شوند؛ خالی یعنی رفتار تاریخی (اعتماد به پراکسی).
+  get publicHosts() {
+    return (process.env.PUBLIC_HOSTS ?? "")
+      .split(",")
+      .map(host => host.trim().toLowerCase())
+      .filter(Boolean);
+  },
   get isProduction() {
     return process.env.NODE_ENV === "production";
   },

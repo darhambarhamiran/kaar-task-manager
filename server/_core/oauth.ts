@@ -9,6 +9,7 @@ import { parse as parseCookieHeader } from "cookie";
 import { randomUUID } from "crypto";
 import type { Express, Request, Response } from "express";
 import { getSessionCookieOptions } from "./cookies";
+import { ENV } from "./env";
 import { classifyAuthError, sdk, type OAuthUser } from "./sdk";
 
 function getQueryParam(req: Request, key: string): string | undefined {
@@ -18,10 +19,24 @@ function getQueryParam(req: Request, key: string): string | undefined {
 
 // The platform proxy hands over an internal Host and scheme: the browser's
 // origin is HTTPS on X-Forwarded-Host. Only a direct loopback request is HTTP.
-export function publicOrigin(req: Request): string {
-  const host = String(req.headers["x-forwarded-host"] ?? req.headers.host ?? "")
+export function forwardedHost(req: Request): string {
+  return String(req.headers["x-forwarded-host"] ?? req.headers.host ?? "")
     .split(",")[0]
     .trim();
+}
+
+// X-Forwarded-Host مقدار ارسالی پراکسی است و publicOrigin به آن اعتماد
+// می‌کند. اگر اپراتور PUBLIC_HOSTS را تنظیم کند، فقط میزبان‌های همان فهرست
+// برای ساختن redirectUri آبشار OAuth پذیرفته می‌شوند؛ تنظیم‌نشدهٔ آن یعنی
+// رفتار تاریخی (بدون تغییر).
+export function isTrustedForwardedHost(req: Request): boolean {
+  const allowed = ENV.publicHosts;
+  if (allowed.length === 0) return true;
+  return allowed.includes(forwardedHost(req).toLowerCase());
+}
+
+export function publicOrigin(req: Request): string {
+  const host = forwardedHost(req);
   return `${/^(localhost|127\.0\.0\.1)(:\d+)?$/.test(host) ? "http" : "https"}://${host}`;
 }
 
@@ -92,6 +107,12 @@ export function registerOAuthRoutes(app: Express) {
       return;
     }
 
+    if (!isTrustedForwardedHost(req)) {
+      res
+        .status(403)
+        .json({ error: "میزبان درخواست در فهرست میزبان‌های مجاز نیست." });
+      return;
+    }
     const redirectUri = `${publicOrigin(req)}/api/oauth/callback`;
     const nonce = randomUUID();
     try {
