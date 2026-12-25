@@ -4,13 +4,13 @@
 
 ## چرا بکاپ؟
 
-همهٔ داده‌های واقعی Kaar (کارها، کاربران) فقط در یک دیتابیس MySQL مدیریت‌شده زندگی می‌کنند. اگر آن دیتابیس خراب شود، پاک شود، یا در یک مهاجرت اشتباه داده‌ها از بین بروند، راه برگشتی نیست — مگر بکاپ داشته باشیم. از این به بعد، قانون ساده است:
+همهٔ داده‌های واقعی Kaar (کارها، کاربران) فقط در یک دیتابیس PostgreSQL (سرویس Neon) زندگی می‌کنند. اگر آن دیتابیس خراب شود، پاک شود، یا در یک مهاجرت اشتباه داده‌ها از بین بروند، راه برگشتی نیست — مگر بکاپ داشته باشیم. از این به بعد، قانون ساده است:
 
 > قبل از هر تغییر بزرگ (مثل PR حذف کد مرده یا مهاجرت اسکیما) و هر هفته یک‌بار، یک بکاپ تازه بگیر.
 
 ## پیش‌نیازها
 
-1. **mysql-client** نصب باشد (دو برنامهٔ `mysqldump` و `mysql`). مثال: `sudo apt install mysql-client`
+1. **postgresql-client** نصب باشد (دو برنامهٔ `pg_dump` و `psql`). مثال: `sudo apt install postgresql-client` — نسخهٔ کلاینت باید از نسخهٔ سرور کوچک‌تر نباشد (برای Neon با PostgreSQL 18، `postgresql-client-18`).
 2. **DATABASE_URL** در دسترس باشد — همان که برنامه با آن وصل می‌شود؛ یا در محیط، یا در فایل `.env` ریشهٔ پروژه. اسکریپت خودش پیدا می‌کند.
 3. اجرا از ماشینی که **به دیتابیس دسترسی شبکه دارد** (معمولاً همان جایی که برنامه اجرا می‌شود). اگر دیتابیس فقط از داخل سرور قابل دسترسی است، اسکریپت را همان‌جا اجرا کن.
 
@@ -62,11 +62,12 @@ pnpm restore:db -- backups/backup-2026-12-23-141500.sql.gz
 1. آخرین فایل بکاپ را انتخاب کن: در پوشهٔ `backups/` دنبال تازه‌ترین فایل بگرد.
 2. یک دیتابیس **آزمایشی** بساز (از کنسول SQL یا پنل مدیریت دیتابیس):
    ```sql
-   CREATE DATABASE kaar_restore_test CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
+   CREATE DATABASE kaar_restore_test;
+   (یا ساده‌تر: `node scripts/db-drill-support.mjs create` با DATABASE_URL معمول)
    ```
 3. بازیابی را به همان دیتابیس آزمایشی اجرا کن — فقط کافی است در همان دستور، یک `DATABASE_URL` آزمایشی بدهی (همان URL معمول، فقط نام دیتابیس آخرش `kaar_restore_test`):
    ```bash
-   DATABASE_URL="mysql://USER:PASS@HOST:3306/kaar_restore_test" \
+   DATABASE_URL="postgresql://USER:PASS@HOST:5432/kaar_restore_test?sslmode=require" \
      node scripts/db-restore.mjs backups/<نام‌فایل> --yes
    ```
    این خط فقط در همان نشست خط فرمان معتبر است و چیزی به گیت یا فایلی اضافه نمی‌کند.
@@ -86,7 +87,8 @@ pnpm restore:db -- backups/backup-2026-12-23-141500.sql.gz
 
 ## اگر خطا گرفتی
 
-- **«برنامهٔ mysqldump پیدا نشد»** — یعنی mysql-client نصب نیست: `sudo apt install mysql-client`
+- **«برنامهٔ pg_dump پیدا نشد»** — یعنی postgresql-client نصب نیست: `sudo apt install postgresql-client`
+- **«server version mismatch» از pg_dump** — یعنی کلاینت قدیمی‌تر از سرور است؛ کلاینت هم‌نسخه نصب کن (مثلاً `postgresql-client-18` برای Neon).
 - **Access denied; you need the PROCESS privilege ...** — معمولاً با فلگ `--no-tablespaces` که از قبل گذاشته‌ایم حل است؛ اگر باز ماند، پیام را برای من بفرست.
 - **Unknown option 'set-gtid-purged'** — اگر سرور MariaDB باشد این فلگ وجود ندارد؛ پیام را بفرست تا فلگ را برای تو بردارم.
 - **خطای اتصال/SSL** — یعنی از ماشینی اجرا می‌کنی که به دیتابیس دسترسی ندارد؛ اجرا را روی همان سروری انجام بده که خود برنامه رویش کار می‌کند.

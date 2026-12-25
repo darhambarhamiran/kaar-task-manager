@@ -1,5 +1,5 @@
-import { drizzle } from "drizzle-orm/mysql2";
-import type { Pool } from "mysql2/promise";
+import { drizzle } from "drizzle-orm/node-postgres";
+import type { Pool } from "pg";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { getDb } from "./db";
 import {
@@ -10,9 +10,9 @@ import {
 } from "./tasks";
 
 // Characterization tests: they pin the CURRENT behavior of the task service so
-// later refactors (dead-code removal, CLIENT_FOUND_ROWS fix) cannot silently
-// change it. They run database-free: the pool is faked at the mysql2 boundary
-// (drizzle receives exactly what a real managed MySQL would hand back).
+// later refactors cannot silently change it. They run database-free: the pool
+// is faked at the node-postgres boundary (drizzle receives exactly what a real
+// Neon Postgres would hand back).
 vi.mock("./db", async importOriginal => {
   const actual = await importOriginal<typeof import("./db")>();
   return { ...actual, getDb: vi.fn() };
@@ -20,37 +20,40 @@ vi.mock("./db", async importOriginal => {
 
 const mockedGetDb = vi.mocked(getDb);
 
-// Canned results mimic mysql2's promise tuple `[result, fields]`:
-// - SELECT: rows are value arrays in selected-column order
-//   (id, userId, title, description, dueDate, priority, status, createdAt, updatedAt)
-//   because drizzle queries with `rowsAsArray: true`.
-// - INSERT/UPDATE/DELETE: a ResultSetHeader-like object.
-function makeFakeDb(initialCanned: unknown) {
-  const state: { canned: unknown; sql: string; params: unknown[] } = {
+// Canned results mimic node-postgres QueryResult objects exactly as drizzle
+// consumes them: the pool query is called with `{ rowMode: "array", text,
+// values }`, so SELECT/RETURNING rows are positional value arrays (column order
+// of the query) and drizzle maps them to fields; UPDATE/DELETE carry `rowCount`.
+type Canned = { rows?: unknown[][]; rowCount?: number };
+
+function makeFakeDb(initialCanned: Canned) {
+  const state: { canned: Canned; sql: string; params: unknown[] } = {
     canned: initialCanned,
     sql: "",
     params: [],
   };
-  const record = vi.fn(async (opts: { sql: string }, params?: unknown[]) => {
-    state.sql = opts.sql;
-    state.params = params ?? [];
-    return [state.canned, []];
+  const record = vi.fn(async (opts: string | { text?: string; sql?: string; values?: unknown[] }, params?: unknown[]) => {
+    state.sql = typeof opts === "string" ? opts : (opts?.text ?? opts?.sql ?? "");
+    state.params = params ?? opts?.values ?? [];
+    return { rows: [], rowCount: 0, ...state.canned };
   });
-  const pool = { query: record, execute: record } as unknown as Pool;
+  const pool = { query: record } as unknown as Pool;
   return { db: drizzle(pool), state, record };
 }
 
 const owner = 7;
+// Positional row for: id, userId, title, description, dueDate, priority, status,
+// createdAt, updatedAt — node-postgres hands `date` columns over as Date.
 const fullTaskRow = [
   11,
   owner,
   "کار اول",
   null,
-  "2026-12-25",
+  new Date("2026-12-25T00:00:00.000Z"),
   "high",
   "todo",
-  "2026-12-20 10:00:00",
-  "2026-12-21 11:00:00",
+  new Date("2026-12-20T10:00:00.000Z"),
+  new Date("2026-12-21T11:00:00.000Z"),
 ];
 const editableFields = {
   title: "عنوان تازه",
@@ -66,7 +69,7 @@ beforeEach(() => {
 
 describe("task service behavior (current contract)", () => {
   it("listTasksForUser returns exactly the rows the database produced", async () => {
-    const { db, state, record } = makeFakeDb([fullTaskRow]);
+    const { db, state, record } = makeFakeDb({ rows: [fullTaskRow] });
     mockedGetDb.mockResolvedValue(db);
 
     const rows = await listTasksForUser(owner);
@@ -86,7 +89,7 @@ describe("task service behavior (current contract)", () => {
   });
 
   it("createTaskForUser stores the task for the signed-in owner and returns its id", async () => {
-    const { db, state } = makeFakeDb({ insertId: 42, affectedRows: 1 });
+    const { db, state } = makeFakeDb({ rows: [[42]] });
     mockedGetDb.mockResolvedValue(db);
 
     const result = await createTaskForUser(owner, editableFields);
@@ -99,7 +102,7 @@ describe("task service behavior (current contract)", () => {
   });
 
   it("createTaskForUser fails in Persian when the database gives no insert id", async () => {
-    const { db } = makeFakeDb({ insertId: 0, affectedRows: 1 });
+    const { db } = makeFakeDb({ rows: [] });
     mockedGetDb.mockResolvedValue(db);
 
     await expect(createTaskForUser(owner, editableFields)).rejects.toMatchObject({
@@ -109,18 +112,18 @@ describe("task service behavior (current contract)", () => {
   });
 
   it("updateTaskForUser succeeds when the database reports the row", async () => {
-    const { db } = makeFakeDb({ affectedRows: 1, changedRows: 1 });
+    const { db } = makeFakeDb({ rowCount: 1 });
     mockedGetDb.mockResolvedValue(db);
 
     await expect(updateTaskForUser(owner, 5, editableFields)).resolves.toBeUndefined();
   });
 
-  // KNOWN BUG kept on purpose: mysql2 without CLIENT_FOUND_ROWS counts an
-  // unchanged UPDATE as 0 affected rows, so saving the edit form without any
-  // change answers "این کار پیدا نشد." The deliberate fix is P1-7; this test
-  // must be flipped together with that fix, not silently.
-  it("updateTaskForUser answers NOT_FOUND for zero affected rows (today's contract)", async () => {
-    const { db } = makeFakeDb({ affectedRows: 0, changedRows: 0 });
+  // Postgres counts every matched row on UPDATE — unchanged saves included —
+  // so the old MySQL quirk (unchanged edits reporting 0 and answering
+  // "این کار پیدا نشد.") is gone for real data. Zero here now genuinely means
+  // "row with this id AND owner did not match".
+  it("updateTaskForUser answers NOT_FOUND for zero matched rows", async () => {
+    const { db } = makeFakeDb({ rowCount: 0 });
     mockedGetDb.mockResolvedValue(db);
 
     await expect(updateTaskForUser(owner, 5, editableFields)).rejects.toMatchObject({
@@ -130,7 +133,7 @@ describe("task service behavior (current contract)", () => {
   });
 
   it("deleteTaskForUser answers NOT_FOUND when nothing was deleted", async () => {
-    const { db } = makeFakeDb({ affectedRows: 0 });
+    const { db } = makeFakeDb({ rowCount: 0 });
     mockedGetDb.mockResolvedValue(db);
 
     await expect(deleteTaskForUser(owner, 5)).rejects.toMatchObject({
@@ -160,50 +163,50 @@ describe("task service behavior (current contract)", () => {
 
 describe("the SQL the task service really sends (ownership contract)", () => {
   it("list reads only the owner's rows, newest change first", async () => {
-    const { db, state } = makeFakeDb([fullTaskRow]);
+    const { db, state } = makeFakeDb({ rows: [fullTaskRow] });
     mockedGetDb.mockResolvedValue(db);
 
     await listTasksForUser(owner);
 
     expect(state.sql).toBe(
-      "select `id`, `userId`, `title`, `description`, `dueDate`, `priority`, `status`, `createdAt`, `updatedAt` " +
-        "from `tasks` where `tasks`.`userId` = ? order by `tasks`.`updatedAt` desc",
+      'select "id", "userId", "title", "description", "dueDate", "priority", "status", "createdAt", "updatedAt" ' +
+        'from "tasks" where "tasks"."userId" = $1 order by "tasks"."updatedAt" desc',
     );
     expect(state.params).toEqual([owner]);
   });
 
   it("insert writes the task with the owner id as its first parameter", async () => {
-    const { db, state } = makeFakeDb({ insertId: 42, affectedRows: 1 });
+    const { db, state } = makeFakeDb({ rows: [[42]] });
     mockedGetDb.mockResolvedValue(db);
 
     await createTaskForUser(owner, editableFields);
 
     expect(state.sql).toBe(
-      "insert into `tasks` (`id`, `userId`, `title`, `description`, `dueDate`, `priority`, `status`, `createdAt`, `updatedAt`) " +
-        "values (default, ?, ?, ?, ?, ?, ?, default, default)",
+      'insert into "tasks" ("id", "userId", "title", "description", "dueDate", "priority", "status", "createdAt", "updatedAt") ' +
+        'values (default, $1, $2, $3, $4, $5, $6, default, default) returning "id"',
     );
     expect(state.params[0]).toBe(owner);
   });
 
   it("update is scoped to id AND owner, with the owner check last", async () => {
-    const { db, state } = makeFakeDb({ affectedRows: 1, changedRows: 1 });
+    const { db, state } = makeFakeDb({ rowCount: 1 });
     mockedGetDb.mockResolvedValue(db);
 
     await updateTaskForUser(owner, 5, editableFields);
 
-    expect(state.sql).toContain("update `tasks` set");
-    expect(state.sql).toMatch(/where \(`tasks`\.`id` = \? and `tasks`\.`userId` = \?\)$/);
+    expect(state.sql).toContain('update "tasks" set');
+    expect(state.sql).toMatch(/where \("tasks"\."id" = \$\d+ and "tasks"\."userId" = \$\d+\)$/);
     expect(state.params.at(-2)).toBe(5);
     expect(state.params.at(-1)).toBe(owner);
   });
 
   it("delete is scoped to id AND owner, with the owner check last", async () => {
-    const { db, state } = makeFakeDb({ affectedRows: 1 });
+    const { db, state } = makeFakeDb({ rowCount: 1 });
     mockedGetDb.mockResolvedValue(db);
 
     await deleteTaskForUser(owner, 5);
 
-    expect(state.sql).toBe("delete from `tasks` where (`tasks`.`id` = ? and `tasks`.`userId` = ?)");
+    expect(state.sql).toBe('delete from "tasks" where ("tasks"."id" = $1 and "tasks"."userId" = $2)');
     expect(state.params).toEqual([5, owner]);
   });
 });

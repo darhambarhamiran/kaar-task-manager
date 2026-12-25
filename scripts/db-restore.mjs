@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// بازیابی دیتابیس از فایل بکاپ — P0-3
+// بازیابی دیتابیس از فایل بکاپ — P0-3 (نسخهٔ PostgreSQL/Neon)
 // ابزار خط فرمان است و هیچ تغییری در کد اجرایی برنامه ایجاد نمی‌کند.
 //
 // استفاده:
@@ -7,16 +7,17 @@
 // یا:
 //   pnpm restore:db -- backups/backup-....sql.gz
 //
-// هشدار: محتوای دیتابیس مقصد کامل با فایل بکاپ جایگزین می‌شود.
+// هشدار: محتوای دیتابیس مقصد کامل با فایل بکاپ جایگزین می‌شود (بکاپ با
+// --clean ساخته شده و جدول‌های فعلی را می‌اندازد و از نو می‌سازد).
 // برای تایید، نام دقیق دیتابیس مقصد را در پرسش تایپ می‌کنی؛ --yes این مرحله را رد می‌کند
 // (فقط وقتی مطمئنی، مثلاً در تمرین بازیابی روی دیتابیس آزمایشی).
-// مقدار DATABASE_URL (از جمله رمز داخلش) هیچ‌وقت چاپ نمی‌شود.
+// مقدار DATABASE_URL (از جمله رمز داخلش) هیچ‌وقت چاپ نمی‌شود؛ رمز فقط از طریق
+// متغیرهای محیطی پردازهٔ psql (PGPASSWORD) پاس داده می‌شود که در ps دیده نمی‌شود.
 
 import { spawn } from "node:child_process";
 import { once } from "node:events";
 import { createReadStream } from "node:fs";
-import { access, readFile, stat, unlink, writeFile } from "node:fs/promises";
-import os from "node:os";
+import { access, readFile, stat } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { createGunzip } from "node:zlib";
@@ -25,8 +26,7 @@ import { pipeline } from "node:stream/promises";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 
-// fail() استثنا پرتاب می‌کند، نه process.exit؛ تا بلاک finally (پاک‌کردن فایل موقت
-// حاوی رمز) همیشه اجرا شود و چیزی در /tmp جا نماند.
+// fail() استثنا پرتاب می‌کند، نه process.exit؛ تا پاک‌سازی‌ها همیشه اجرا شوند.
 class CliError extends Error {}
 
 function fail(message) {
@@ -60,11 +60,17 @@ function parseConnection(uri) {
   try {
     parsed = new URL(uri);
   } catch {
-    fail("شکل DATABASE_URL درست نیست؛ باید چیزی مثل mysql://user:pass@host:3306/dbname باشد.");
+    // شکل یونیکس‌ساکت (postgresql:///db?host=/path) در WHATWG URL درست پارس نمی‌شود؛
+    // host مصنوعی می‌گذاریم — پارامتر host کوئری در پایین‌تر بردارنده می‌شود.
+    try {
+      parsed = new URL(uri.replace(/^(postgres(ql)?:\/\/)([^@/]*@)?\//, "$1$3localhost/"));
+    } catch {
+      fail("شکل DATABASE_URL درست نیست؛ باید چیزی مثل postgres://user:pass@host:5432/dbname باشد.");
+    }
   }
   const scheme = parsed.protocol.replace(":", "").toLowerCase();
-  if (scheme !== "mysql" && scheme !== "mariadb") {
-    fail(`DATABASE_URL باید از نوع mysql باشد؛ الان «${scheme}» است.`);
+  if (scheme !== "postgres" && scheme !== "postgresql") {
+    fail(`DATABASE_URL باید از نوع postgres باشد؛ الان «${scheme}» است.`);
   }
   const database = decodeURIComponent(parsed.pathname.replace(/^\/+/, "")).split("?")[0];
   if (!database) {
@@ -73,27 +79,25 @@ function parseConnection(uri) {
   return {
     user: decodeURIComponent(parsed.username),
     password: decodeURIComponent(parsed.password),
-    host: parsed.hostname,
-    port: parsed.port || "3306",
+    // ?host= از پارامترهای کوئری اولویت دارد (پشتیبانی از اتصال یونیکس‌ساکت).
+    host: parsed.searchParams.get("host") || parsed.hostname,
+    port: parsed.port || "5432",
     database,
+    sslmode: parsed.searchParams.get("sslmode") || undefined,
   };
 }
 
-// رمز داخل یک فایل موقت با دسترسی 600 نوشته می‌شود تا در فهرست پردازه‌ها (ps) دیده نشود؛
-// در پایان هم پاک می‌شود.
-async function writeDefaultsFile(connection) {
-  const escape = (value) => value.replace(/\\/g, "\\\\").replace(/"/g, '\\"');
-  const file = path.join(os.tmpdir(), `kaar-mysql-client-${process.pid}-${Date.now()}.cnf`);
-  const contents = [
-    "[client]",
-    `host=${connection.host}`,
-    `port=${connection.port}`,
-    `user="${escape(connection.user)}"`,
-    `password="${escape(connection.password)}"`,
-    "",
-  ].join("\n");
-  await writeFile(file, contents, { mode: 0o600 });
-  return file;
+// اعتبارنامه فقط داخل محیط پردازهٔ فرزند می‌رود (در ps قابل دیدن نیست).
+function childEnvFor(connection) {
+  return {
+    ...process.env,
+    PGHOST: connection.host,
+    PGPORT: connection.port,
+    PGUSER: connection.user,
+    PGPASSWORD: connection.password,
+    PGDATABASE: connection.database,
+    ...(connection.sslmode ? { PGSSLMODE: connection.sslmode } : {}),
+  };
 }
 
 async function main() {
@@ -136,57 +140,48 @@ async function main() {
     }
   }
 
-  const defaultsFile = await writeDefaultsFile(connection);
+  const psql = spawn(
+    "psql",
+    ["--no-psqlrc", "--set", "ON_ERROR_STOP=1", "--set", "CLIENT_ENCODING=UTF8"],
+    { stdio: ["pipe", "inherit", "inherit"], env: childEnvFor(connection) },
+  );
+
+  let spawnError = null;
+  psql.on("error", (error) => {
+    spawnError = error;
+  });
+
+  const source = createReadStream(dumpFile);
+  const closePromise = once(psql, "close").catch((error) => ({ spawnFailure: error }));
+  const pipePromise = pipeline(source, ...(dumpFile.endsWith(".gz") ? [createGunzip()] : []), psql.stdin);
+
+  const closeResult = await closePromise;
+  let pipeError = null;
   try {
-    const mysql = spawn(
-      "mysql",
-      [
-        `--defaults-extra-file=${defaultsFile}`,
-        "--default-character-set=utf8mb4",
-        connection.database,
-      ],
-      { stdio: ["pipe", "inherit", "inherit"] },
-    );
-
-    let spawnError = null;
-    mysql.on("error", (error) => {
-      spawnError = error;
-    });
-
-    const source = createReadStream(dumpFile);
-    const closePromise = once(mysql, "close").catch((error) => ({ spawnFailure: error }));
-    const pipePromise = pipeline(source, ...(dumpFile.endsWith(".gz") ? [createGunzip()] : []), mysql.stdin);
-
-    const closeResult = await closePromise;
-    let pipeError = null;
-    try {
-      await pipePromise;
-    } catch (error) {
-      pipeError = error;
-    }
-
-    const spawnFailure = spawnError ?? closeResult?.spawnFailure ?? null;
-    if (spawnFailure) {
-      if (spawnFailure.code === "ENOENT") {
-        fail(
-          "برنامهٔ mysql پیدا نشد.\n" +
-            "اول mysql-client را نصب کن (مثلاً: sudo apt install mysql-client) و دوباره اجرا کن.\n" +
-            "اجرا باید از ماشینی باشد که به دیتابیس دسترسی شبکه دارد."
-        );
-      }
-      fail(`اجرای mysql شکست خورد: ${spawnFailure.message}`);
-    }
-    if (mysql.exitCode !== 0) {
-      fail("بازیابی کامل نشد؛ پیام خطای mysql در بالا آمده است.");
-    }
-    if (pipeError) {
-      fail(`خواندن فایل بکاپ شکست خورد: ${pipeError.message}`);
-    }
-    console.log(`[OK] بازیابی به «${connection.database}» کامل شد.`);
-    console.log("حالا برنامه را باز کن و داده‌ها (فهرست کارها) را چک کن.");
-  } finally {
-    await unlink(defaultsFile).catch(() => {});
+    await pipePromise;
+  } catch (error) {
+    pipeError = error;
   }
+
+  const spawnFailure = spawnError ?? closeResult?.spawnFailure ?? null;
+  if (spawnFailure) {
+    if (spawnFailure.code === "ENOENT") {
+      fail(
+        "برنامهٔ psql پیدا نشد.\n" +
+          "اول postgresql-client را نصب کن (مثلاً: sudo apt install postgresql-client) و دوباره اجرا کن.\n" +
+          "اجرا باید از ماشینی باشد که به دیتابیس دسترسی شبکه دارد."
+      );
+    }
+    fail(`اجرای psql شکست خورد: ${spawnFailure.message}`);
+  }
+  if (psql.exitCode !== 0) {
+    fail("بازیابی کامل نشد؛ پیام خطای psql در بالا آمده است.");
+  }
+  if (pipeError) {
+    fail(`خواندن فایل بکاپ شکست خورد: ${pipeError.message}`);
+  }
+  console.log(`[OK] بازیابی به «${connection.database}» کامل شد.`);
+  console.log("حالا برنامه را باز کن و داده‌ها (فهرست کارها) را چک کن.");
 }
 
 main().catch((error) => {
