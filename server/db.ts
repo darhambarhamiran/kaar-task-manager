@@ -2,7 +2,7 @@ import { and, eq, isNull } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/node-postgres";
 import pg from "pg";
 import { InsertUser, users } from "../drizzle/schema";
-import { ENV } from './_core/env';
+import { ENV } from "./_core/env";
 
 // Neon closes an idle compute/socket after quiet periods. Keep this pool
 // configuration when changing the file: it closes idle connections first, so a
@@ -10,7 +10,12 @@ import { ENV } from './_core/env';
 // already dropped. connectionTimeoutMillis also covers Neon cold starts.
 const IDLE_TIMEOUT_MS = 240_000;
 const CONNECTION_TIMEOUT_MS = 30_000;
-const CONNECTION_LOST_CODES = new Set(["ECONNRESET", "EPIPE", "57P01", "57P03"]);
+const CONNECTION_LOST_CODES = new Set([
+  "ECONNRESET",
+  "EPIPE",
+  "57P01",
+  "57P03",
+]);
 
 function isConnectionLost(error: unknown): boolean {
   const code = (error as { code?: unknown } | null)?.code;
@@ -18,7 +23,10 @@ function isConnectionLost(error: unknown): boolean {
 }
 
 function isReadStatement(query: unknown): boolean {
-  const sql = typeof query === "string" ? query : (query as { sql?: unknown } | null)?.sql;
+  const sql =
+    typeof query === "string"
+      ? query
+      : (query as { sql?: unknown } | null)?.sql;
   return typeof sql === "string" && /^\s*(select|show)\b/i.test(sql);
 }
 
@@ -84,7 +92,11 @@ function getAffectedRows(result: unknown): number {
 
 function isDuplicateEntryError(error: unknown): boolean {
   let current: unknown = error;
-  for (let depth = 0; depth < 4 && current && typeof current === "object"; depth++) {
+  for (
+    let depth = 0;
+    depth < 4 && current && typeof current === "object";
+    depth++
+  ) {
     const candidate = current as { code?: unknown; cause?: unknown };
     if (candidate.code === "23505") return true;
     current = candidate.cause;
@@ -94,12 +106,26 @@ function isDuplicateEntryError(error: unknown): boolean {
 
 function safeDbErrorCode(error: unknown): string {
   let current: unknown = error;
-  for (let depth = 0; depth < 4 && current && typeof current === "object"; depth++) {
-    const candidate = current as { code?: unknown; errno?: unknown; cause?: unknown };
-    if (typeof candidate.code === "string" && /^[A-Z0-9_]{1,40}$/.test(candidate.code)) {
+  for (
+    let depth = 0;
+    depth < 4 && current && typeof current === "object";
+    depth++
+  ) {
+    const candidate = current as {
+      code?: unknown;
+      errno?: unknown;
+      cause?: unknown;
+    };
+    if (
+      typeof candidate.code === "string" &&
+      /^[A-Z0-9_]{1,40}$/.test(candidate.code)
+    ) {
       return candidate.code;
     }
-    if (typeof candidate.errno === "number" && Number.isInteger(candidate.errno)) {
+    if (
+      typeof candidate.errno === "number" &&
+      Number.isInteger(candidate.errno)
+    ) {
       return `ERRNO_${candidate.errno}`;
     }
     current = candidate.cause;
@@ -141,8 +167,8 @@ function buildUserWrite(user: InsertUser): {
     values.role = user.role;
     updateSet.role = user.role;
   } else if (user.openId === ENV.ownerOpenId) {
-    values.role = 'admin';
-    updateSet.role = 'admin';
+    values.role = "admin";
+    updateSet.role = "admin";
   }
 
   if (!values.lastSignedIn) {
@@ -169,7 +195,9 @@ export async function upsertUser(user: InsertUser): Promise<void> {
       set: updateSet,
     });
   } catch (error) {
-    console.error(`[Database] Failed to upsert user (${safeDbErrorCode(error)})`);
+    console.error(
+      `[Database] Failed to upsert user (${safeDbErrorCode(error)})`
+    );
     throw error;
   }
 }
@@ -177,7 +205,7 @@ export async function upsertUser(user: InsertUser): Promise<void> {
 // First-time JWT/Preview sync: insert only when absent so a concurrent OAuth or
 // first sync on another instance is never overwritten.
 export async function createUserIfAbsent(
-  user: InsertUser,
+  user: InsertUser
 ): Promise<{ inserted: boolean }> {
   const { values } = buildUserWrite(user);
   const db = await getDb();
@@ -191,7 +219,9 @@ export async function createUserIfAbsent(
     if (isDuplicateEntryError(error)) {
       return { inserted: false };
     }
-    console.error(`[Database] Failed to create user (${safeDbErrorCode(error)})`);
+    console.error(
+      `[Database] Failed to create user (${safeDbErrorCode(error)})`
+    );
     throw error;
   }
 }
@@ -203,7 +233,11 @@ export async function getUserByOpenId(openId: string) {
     return undefined;
   }
 
-  const result = await db.select().from(users).where(eq(users.openId, openId)).limit(1);
+  const result = await db
+    .select()
+    .from(users)
+    .where(eq(users.openId, openId))
+    .limit(1);
 
   return result.length > 0 ? result[0] : undefined;
 }
@@ -215,14 +249,21 @@ export async function updateUserTeamRole(
   openId: string,
   expectedRole: string | null,
   teamRole: string | null,
-  lastSignedIn: Date,
+  lastSignedIn: Date
 ): Promise<{ updated: boolean }> {
   const db = await getDb();
   if (!db) throw new Error("Database is not available");
-  const result = await db.update(users).set({ teamRole, lastSignedIn }).where(and(
-    eq(users.openId, openId),
-    expectedRole === null ? isNull(users.teamRole) : eq(users.teamRole, expectedRole),
-  ));
+  const result = await db
+    .update(users)
+    .set({ teamRole, lastSignedIn })
+    .where(
+      and(
+        eq(users.openId, openId),
+        expectedRole === null
+          ? isNull(users.teamRole)
+          : eq(users.teamRole, expectedRole)
+      )
+    );
   return { updated: getAffectedRows(result) === 1 };
 }
 
@@ -245,7 +286,9 @@ export async function getUserByEmailForLocalLogin(email: string) {
 // Inserts a standalone account. Never touches other login methods; the partial
 // unique index users_email_local_unique bounds one account per email. The
 // caller owns hashing — this layer stores the hash as given, without logging it.
-export async function createLocalUser(user: InsertUser): Promise<{ created: boolean }> {
+export async function createLocalUser(
+  user: InsertUser
+): Promise<{ created: boolean }> {
   const db = await getDb();
   if (!db) {
     throw new Error("Database is not available");
@@ -257,7 +300,9 @@ export async function createLocalUser(user: InsertUser): Promise<{ created: bool
     if (isDuplicateEntryError(error)) {
       return { created: false };
     }
-    console.error(`[Database] Failed to create local user (${safeDbErrorCode(error)})`);
+    console.error(
+      `[Database] Failed to create local user (${safeDbErrorCode(error)})`
+    );
     throw error;
   }
 }

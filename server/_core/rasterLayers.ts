@@ -28,7 +28,7 @@ export function readRasterPng(value: string) {
     colorType = -1;
   let hasTransparency = false;
   let hasData = false;
-  for (let offset = 8; offset + 12 <= bytes.length; ) {
+  for (let offset = 8; offset + 12 <= bytes.length;) {
     const size = bytes.readUInt32BE(offset);
     const end = offset + 12 + size;
     if (

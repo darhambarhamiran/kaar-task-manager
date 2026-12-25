@@ -17,22 +17,33 @@ vi.mock("pg", () => ({
     },
   },
 }));
-vi.mock("drizzle-orm/node-postgres", () => ({ drizzle: () => ({
-  insert: () => ({
-    values: (value: any) => {
-      query.values(value);
-      return {
-        onConflictDoUpdate: (arg: any) => query.conflict(arg),
-        then: (resolve: any, reject: any) => Promise.resolve().then(() => query.insertDirect(value)).then(resolve, reject),
-      };
-    },
+vi.mock("drizzle-orm/node-postgres", () => ({
+  drizzle: () => ({
+    insert: () => ({
+      values: (value: any) => {
+        query.values(value);
+        return {
+          onConflictDoUpdate: (arg: any) => query.conflict(arg),
+          then: (resolve: any, reject: any) =>
+            Promise.resolve()
+              .then(() => query.insertDirect(value))
+              .then(resolve, reject),
+        };
+      },
+    }),
+    update: () => ({
+      set: (value: any) => {
+        query.set(value);
+        return { where: query.where };
+      },
+    }),
   }),
-  update: () => ({ set: (value: any) => { query.set(value); return { where: query.where }; } }),
-}) }));
+}));
 
 let db: typeof import("./db");
 beforeEach(async () => {
-  vi.resetModules(); vi.clearAllMocks();
+  vi.resetModules();
+  vi.clearAllMocks();
   // Mock driver never opens a socket; this is not a database migration test.
   vi.stubEnv("DATABASE_URL", "postgres://mock.invalid/isolated_unit_test");
   vi.stubEnv("OWNER_OPEN_ID", "site-owner");
@@ -42,44 +53,73 @@ beforeEach(async () => {
 afterEach(() => vi.unstubAllEnvs());
 
 describe("nullable team role persistence", () => {
-  it.each([undefined, null, "member", "admin", "owner"])("upsert role %s obeys undefined-preserve/null-clear", async teamRole => {
-    await db.upsertUser({ openId: "test-user", teamRole });
-    const values = query.values.mock.calls[0][0];
-    const update = query.conflict.mock.calls[0][0].set;
-    if (teamRole === undefined) {
-      expect(values).not.toHaveProperty("teamRole");
-      expect(update).not.toHaveProperty("teamRole");
-    } else {
-      expect(values.teamRole).toBe(teamRole);
-      expect(update.teamRole).toBe(teamRole);
+  it.each([undefined, null, "member", "admin", "owner"])(
+    "upsert role %s obeys undefined-preserve/null-clear",
+    async teamRole => {
+      await db.upsertUser({ openId: "test-user", teamRole });
+      const values = query.values.mock.calls[0][0];
+      const update = query.conflict.mock.calls[0][0].set;
+      if (teamRole === undefined) {
+        expect(values).not.toHaveProperty("teamRole");
+        expect(update).not.toHaveProperty("teamRole");
+      } else {
+        expect(values.teamRole).toBe(teamRole);
+        expect(update.teamRole).toBe(teamRole);
+      }
     }
-  });
+  );
 
   it("retains site-admin and lastSignedIn semantics independent of teamRole", async () => {
     const date = new Date("2026-01-01T00:00:00Z");
-    await db.upsertUser({ openId: "site-owner", teamRole: "member", lastSignedIn: date });
-    expect(query.conflict.mock.calls[0][0].set).toMatchObject({ role: "admin", teamRole: "member", lastSignedIn: date });
+    await db.upsertUser({
+      openId: "site-owner",
+      teamRole: "member",
+      lastSignedIn: date,
+    });
+    expect(query.conflict.mock.calls[0][0].set).toMatchObject({
+      role: "admin",
+      teamRole: "member",
+      lastSignedIn: date,
+    });
   });
 
   it("createUserIfAbsent inserts without onConflictDoUpdate, handles unique-violation cleanly, and rethrows other errors", async () => {
-    const created = await db.createUserIfAbsent({ openId: "site-owner", teamRole: "owner", name: "Alice" });
+    const created = await db.createUserIfAbsent({
+      openId: "site-owner",
+      teamRole: "owner",
+      name: "Alice",
+    });
     expect(created).toEqual({ inserted: true });
     expect(query.conflict).not.toHaveBeenCalled();
-    expect(query.insertDirect).toHaveBeenCalledWith(expect.objectContaining({
-      openId: "site-owner",
-      role: "admin",
-      teamRole: "owner",
-    }));
+    expect(query.insertDirect).toHaveBeenCalledWith(
+      expect.objectContaining({
+        openId: "site-owner",
+        role: "admin",
+        teamRole: "owner",
+      })
+    );
 
     query.insertDirect.mockRejectedValueOnce({ code: "23505" });
-    expect(await db.createUserIfAbsent({ openId: "site-owner", teamRole: "member" })).toEqual({ inserted: false });
+    expect(
+      await db.createUserIfAbsent({ openId: "site-owner", teamRole: "member" })
+    ).toEqual({ inserted: false });
 
-    query.insertDirect.mockRejectedValueOnce({ message: "Failed query", cause: { code: "23505" } });
-    expect(await db.createUserIfAbsent({ openId: "site-owner", teamRole: "member" })).toEqual({ inserted: false });
+    query.insertDirect.mockRejectedValueOnce({
+      message: "Failed query",
+      cause: { code: "23505" },
+    });
+    expect(
+      await db.createUserIfAbsent({ openId: "site-owner", teamRole: "member" })
+    ).toEqual({ inserted: false });
 
     const log = vi.spyOn(console, "error").mockImplementation(() => {});
-    query.insertDirect.mockRejectedValueOnce({ message: "Failed query", cause: { code: "42703" } });
-    await expect(db.createUserIfAbsent({ openId: "site-owner", teamRole: "member" })).rejects.toMatchObject({ cause: { code: "42703" } });
+    query.insertDirect.mockRejectedValueOnce({
+      message: "Failed query",
+      cause: { code: "42703" },
+    });
+    await expect(
+      db.createUserIfAbsent({ openId: "site-owner", teamRole: "member" })
+    ).rejects.toMatchObject({ cause: { code: "42703" } });
     log.mockRestore();
   });
 
@@ -87,17 +127,33 @@ describe("nullable team role persistence", () => {
     const log = vi.spyOn(console, "error").mockImplementation(() => {});
     const leakedEmail = "sensitive-user@example.test";
 
-    query.conflict.mockRejectedValueOnce(Object.assign(
-      new Error(`Failed query: insert into users (email) values ($1)\nparams: ${leakedEmail}`),
-      { params: [leakedEmail], cause: { code: "55P03" } },
-    ));
-    await expect(db.upsertUser({ openId: "u1", teamRole: "admin", email: leakedEmail })).rejects.toThrow();
+    query.conflict.mockRejectedValueOnce(
+      Object.assign(
+        new Error(
+          `Failed query: insert into users (email) values ($1)\nparams: ${leakedEmail}`
+        ),
+        { params: [leakedEmail], cause: { code: "55P03" } }
+      )
+    );
+    await expect(
+      db.upsertUser({ openId: "u1", teamRole: "admin", email: leakedEmail })
+    ).rejects.toThrow();
 
-    query.insertDirect.mockRejectedValueOnce(Object.assign(
-      new Error(`Failed query: insert into users (email) values ($1)\nparams: ${leakedEmail}`),
-      { params: [leakedEmail], cause: { code: "42703" } },
-    ));
-    await expect(db.createUserIfAbsent({ openId: "u2", teamRole: "member", email: leakedEmail })).rejects.toThrow();
+    query.insertDirect.mockRejectedValueOnce(
+      Object.assign(
+        new Error(
+          `Failed query: insert into users (email) values ($1)\nparams: ${leakedEmail}`
+        ),
+        { params: [leakedEmail], cause: { code: "42703" } }
+      )
+    );
+    await expect(
+      db.createUserIfAbsent({
+        openId: "u2",
+        teamRole: "member",
+        email: leakedEmail,
+      })
+    ).rejects.toThrow();
 
     const output = JSON.stringify(log.mock.calls);
     expect(output).toContain("55P03");
@@ -106,31 +162,58 @@ describe("nullable team role persistence", () => {
     log.mockRestore();
   });
 
-  it.each([null, "admin"])("conditions a refresh on openId and observed role %s and checks rowCount", async previous => {
-    const date = new Date("2026-01-01T00:00:00Z");
-    expect(await db.updateUserTeamRole("test-user", previous, "member", date)).toEqual({ updated: true });
-    expect(query.set).toHaveBeenCalledWith({ teamRole: "member", lastSignedIn: date });
-    const sql = new PgDialect().sqlToQuery(query.where.mock.calls[0][0]);
-    expect(sql.sql).toContain(`"users"."openId" = $1`);
-    expect(sql.params).toContain("test-user");
-    expect(sql.sql).toContain(previous === null ? `"users"."teamRole" is null` : `"users"."teamRole" = $2`);
-    if (previous !== null) expect(sql.params).toContain(previous);
+  it.each([null, "admin"])(
+    "conditions a refresh on openId and observed role %s and checks rowCount",
+    async previous => {
+      const date = new Date("2026-01-01T00:00:00Z");
+      expect(
+        await db.updateUserTeamRole("test-user", previous, "member", date)
+      ).toEqual({ updated: true });
+      expect(query.set).toHaveBeenCalledWith({
+        teamRole: "member",
+        lastSignedIn: date,
+      });
+      const sql = new PgDialect().sqlToQuery(query.where.mock.calls[0][0]);
+      expect(sql.sql).toContain(`"users"."openId" = $1`);
+      expect(sql.params).toContain("test-user");
+      expect(sql.sql).toContain(
+        previous === null
+          ? `"users"."teamRole" is null`
+          : `"users"."teamRole" = $2`
+      );
+      if (previous !== null) expect(sql.params).toContain(previous);
 
-    query.where.mockResolvedValueOnce({ rowCount: 0 });
-    expect(await db.updateUserTeamRole("test-user", previous, null, date)).toEqual({ updated: false });
-  });
+      query.where.mockResolvedValueOnce({ rowCount: 0 });
+      expect(
+        await db.updateUserTeamRole("test-user", previous, null, date)
+      ).toEqual({ updated: false });
+    }
+  );
 
   it("keeps initial SQL, snapshot and ORM columns aligned with single nullable teamRole", async () => {
     const { users } = await import("../drizzle/schema");
-    const snapshot = JSON.parse(fs.readFileSync(new URL("../drizzle/meta/0000_snapshot.json", import.meta.url), "utf8"));
-    const sql = fs.readFileSync(new URL("../drizzle/0000_grey_hiroim.sql", import.meta.url), "utf8");
+    const snapshot = JSON.parse(
+      fs.readFileSync(
+        new URL("../drizzle/meta/0000_snapshot.json", import.meta.url),
+        "utf8"
+      )
+    );
+    const sql = fs.readFileSync(
+      new URL("../drizzle/0000_grey_hiroim.sql", import.meta.url),
+      "utf8"
+    );
     expect(users.teamRole.getSQLType()).toBe("varchar(64)");
     expect(users.teamRole.notNull).toBe(false);
     expect(users.teamRole.hasDefault).toBe(false);
-    expect(snapshot.tables["public.users"].columns.teamRole).toMatchObject({ type: "varchar(64)", notNull: false });
+    expect(snapshot.tables["public.users"].columns.teamRole).toMatchObject({
+      type: "varchar(64)",
+      notNull: false,
+    });
     expect(sql).toMatch(/"teamRole" varchar\(64\),/);
     expect("teamRoleRevision" in users).toBe(false);
-    expect(snapshot.tables["public.users"].columns).not.toHaveProperty("teamRoleRevision");
+    expect(snapshot.tables["public.users"].columns).not.toHaveProperty(
+      "teamRoleRevision"
+    );
     expect(sql).not.toContain("teamRoleRevision");
     // The MySQL parity trigger must stay in the initial migration.
     expect(sql).toContain("set_updated_at");

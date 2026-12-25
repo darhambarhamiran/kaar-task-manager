@@ -63,16 +63,22 @@ function parseConnection(uri) {
     // شکل یونیکس‌ساکت (postgresql:///db?host=/path) در WHATWG URL درست پارس نمی‌شود؛
     // host مصنوعی می‌گذاریم — پارامتر host کوئری در پایین‌تر بردارنده می‌شود.
     try {
-      parsed = new URL(uri.replace(/^(postgres(ql)?:\/\/)([^@/]*@)?\//, "$1$3localhost/"));
+      parsed = new URL(
+        uri.replace(/^(postgres(ql)?:\/\/)([^@/]*@)?\//, "$1$3localhost/")
+      );
     } catch {
-      fail("شکل DATABASE_URL درست نیست؛ باید چیزی مثل postgres://user:pass@host:5432/dbname باشد.");
+      fail(
+        "شکل DATABASE_URL درست نیست؛ باید چیزی مثل postgres://user:pass@host:5432/dbname باشد."
+      );
     }
   }
   const scheme = parsed.protocol.replace(":", "").toLowerCase();
   if (scheme !== "postgres" && scheme !== "postgresql") {
     fail(`DATABASE_URL باید از نوع postgres باشد؛ الان «${scheme}» است.`);
   }
-  const database = decodeURIComponent(parsed.pathname.replace(/^\/+/, "")).split("?")[0];
+  const database = decodeURIComponent(
+    parsed.pathname.replace(/^\/+/, "")
+  ).split("?")[0];
   if (!database) {
     fail("نام دیتابیس در انتهای DATABASE_URL پیدا نشد (بخش بعد از آخرین /).");
   }
@@ -103,11 +109,15 @@ function childEnvFor(connection) {
 async function main() {
   const argv = process.argv.slice(2);
   const yes = argv.includes("--yes");
-  const fileArg = argv.find((arg) => !arg.startsWith("--"));
+  const fileArg = argv.find(arg => !arg.startsWith("--"));
   if (!fileArg) {
-    fail("مسیر فایل بکاپ را بده، مثلاً:\n  node scripts/db-restore.mjs backups/backup-....sql.gz");
+    fail(
+      "مسیر فایل بکاپ را بده، مثلاً:\n  node scripts/db-restore.mjs backups/backup-....sql.gz"
+    );
   }
-  const dumpFile = path.isAbsolute(fileArg) ? fileArg : path.join(ROOT, fileArg);
+  const dumpFile = path.isAbsolute(fileArg)
+    ? fileArg
+    : path.join(ROOT, fileArg);
   if (!/\.(sql|sql\.gz)$/.test(dumpFile)) {
     fail("فایل بکاپ باید با .sql یا .sql.gz تمام شود.");
   }
@@ -123,12 +133,19 @@ async function main() {
   console.log(`  host: ${connection.host}:${connection.port}`);
   console.log(`  database: ${connection.database}`);
   console.log(`  user: ${connection.user}`);
-  console.log(`  فایل بکاپ: ${dumpFile} (${(size / 1024 / 1024).toFixed(2)} MB)`);
+  console.log(
+    `  فایل بکاپ: ${dumpFile} (${(size / 1024 / 1024).toFixed(2)} MB)`
+  );
   console.log("");
-  console.log("هشدار: همهٔ داده‌های فعلی این دیتابیس با محتوای فایل بکاپ جایگزین می‌شود.");
+  console.log(
+    "هشدار: همهٔ داده‌های فعلی این دیتابیس با محتوای فایل بکاپ جایگزین می‌شود."
+  );
 
   if (!yes) {
-    const rl = readline.createInterface({ input: process.stdin, output: process.stdout });
+    const rl = readline.createInterface({
+      input: process.stdin,
+      output: process.stdout,
+    });
     const typed = (
       await rl.question(
         `برای تایید، نام دقیق دیتابیس مقصد را تایپ کن («${connection.database}»): `
@@ -136,24 +153,38 @@ async function main() {
     ).trim();
     rl.close();
     if (typed !== connection.database) {
-      fail("نام تایپ‌شده با دیتابیس مقصد یکی نیست؛ بازیابی لغو شد و چیزی تغییر نکرد.");
+      fail(
+        "نام تایپ‌شده با دیتابیس مقصد یکی نیست؛ بازیابی لغو شد و چیزی تغییر نکرد."
+      );
     }
   }
 
   const psql = spawn(
     "psql",
-    ["--no-psqlrc", "--set", "ON_ERROR_STOP=1", "--set", "CLIENT_ENCODING=UTF8"],
-    { stdio: ["pipe", "inherit", "inherit"], env: childEnvFor(connection) },
+    [
+      "--no-psqlrc",
+      "--set",
+      "ON_ERROR_STOP=1",
+      "--set",
+      "CLIENT_ENCODING=UTF8",
+    ],
+    { stdio: ["pipe", "inherit", "inherit"], env: childEnvFor(connection) }
   );
 
   let spawnError = null;
-  psql.on("error", (error) => {
+  psql.on("error", error => {
     spawnError = error;
   });
 
   const source = createReadStream(dumpFile);
-  const closePromise = once(psql, "close").catch((error) => ({ spawnFailure: error }));
-  const pipePromise = pipeline(source, ...(dumpFile.endsWith(".gz") ? [createGunzip()] : []), psql.stdin);
+  const closePromise = once(psql, "close").catch(error => ({
+    spawnFailure: error,
+  }));
+  const pipePromise = pipeline(
+    source,
+    ...(dumpFile.endsWith(".gz") ? [createGunzip()] : []),
+    psql.stdin
+  );
 
   const closeResult = await closePromise;
   let pipeError = null;
@@ -184,7 +215,7 @@ async function main() {
   console.log("حالا برنامه را باز کن و داده‌ها (فهرست کارها) را چک کن.");
 }
 
-main().catch((error) => {
+main().catch(error => {
   if (error instanceof CliError) {
     console.error(error.message);
   } else {

@@ -32,11 +32,17 @@ function makeFakeDb(initialCanned: Canned) {
     sql: "",
     params: [],
   };
-  const record = vi.fn(async (opts: string | { text?: string; sql?: string; values?: unknown[] }, params?: unknown[]) => {
-    state.sql = typeof opts === "string" ? opts : (opts?.text ?? opts?.sql ?? "");
-    state.params = params ?? opts?.values ?? [];
-    return { rows: [], rowCount: 0, ...state.canned };
-  });
+  const record = vi.fn(
+    async (
+      opts: string | { text?: string; sql?: string; values?: unknown[] },
+      params?: unknown[]
+    ) => {
+      state.sql =
+        typeof opts === "string" ? opts : (opts?.text ?? opts?.sql ?? "");
+      state.params = params ?? opts?.values ?? [];
+      return { rows: [], rowCount: 0, ...state.canned };
+    }
+  );
   const pool = { query: record } as unknown as Pool;
   return { db: drizzle(pool), state, record };
 }
@@ -105,7 +111,9 @@ describe("task service behavior (current contract)", () => {
     const { db } = makeFakeDb({ rows: [] });
     mockedGetDb.mockResolvedValue(db);
 
-    await expect(createTaskForUser(owner, editableFields)).rejects.toMatchObject({
+    await expect(
+      createTaskForUser(owner, editableFields)
+    ).rejects.toMatchObject({
       code: "INTERNAL_SERVER_ERROR",
       message: "ذخیرهٔ کار انجام نشد. دوباره تلاش کنید.",
     });
@@ -115,7 +123,9 @@ describe("task service behavior (current contract)", () => {
     const { db } = makeFakeDb({ rowCount: 1 });
     mockedGetDb.mockResolvedValue(db);
 
-    await expect(updateTaskForUser(owner, 5, editableFields)).resolves.toBeUndefined();
+    await expect(
+      updateTaskForUser(owner, 5, editableFields)
+    ).resolves.toBeUndefined();
   });
 
   // Postgres counts every matched row on UPDATE — unchanged saves included —
@@ -126,7 +136,9 @@ describe("task service behavior (current contract)", () => {
     const { db } = makeFakeDb({ rowCount: 0 });
     mockedGetDb.mockResolvedValue(db);
 
-    await expect(updateTaskForUser(owner, 5, editableFields)).rejects.toMatchObject({
+    await expect(
+      updateTaskForUser(owner, 5, editableFields)
+    ).rejects.toMatchObject({
       code: "NOT_FOUND",
       message: "این کار پیدا نشد.",
     });
@@ -170,7 +182,7 @@ describe("the SQL the task service really sends (ownership contract)", () => {
 
     expect(state.sql).toBe(
       'select "id", "userId", "title", "description", "dueDate", "priority", "status", "createdAt", "updatedAt" ' +
-        'from "tasks" where "tasks"."userId" = $1 order by "tasks"."updatedAt" desc',
+        'from "tasks" where "tasks"."userId" = $1 order by "tasks"."updatedAt" desc'
     );
     expect(state.params).toEqual([owner]);
   });
@@ -183,7 +195,7 @@ describe("the SQL the task service really sends (ownership contract)", () => {
 
     expect(state.sql).toBe(
       'insert into "tasks" ("id", "userId", "title", "description", "dueDate", "priority", "status", "createdAt", "updatedAt") ' +
-        'values (default, $1, $2, $3, $4, $5, $6, default, default) returning "id"',
+        'values (default, $1, $2, $3, $4, $5, $6, default, default) returning "id"'
     );
     expect(state.params[0]).toBe(owner);
   });
@@ -195,7 +207,9 @@ describe("the SQL the task service really sends (ownership contract)", () => {
     await updateTaskForUser(owner, 5, editableFields);
 
     expect(state.sql).toContain('update "tasks" set');
-    expect(state.sql).toMatch(/where \("tasks"\."id" = \$\d+ and "tasks"\."userId" = \$\d+\)$/);
+    expect(state.sql).toMatch(
+      /where \("tasks"\."id" = \$\d+ and "tasks"\."userId" = \$\d+\)$/
+    );
     expect(state.params.at(-2)).toBe(5);
     expect(state.params.at(-1)).toBe(owner);
   });
@@ -206,7 +220,9 @@ describe("the SQL the task service really sends (ownership contract)", () => {
 
     await deleteTaskForUser(owner, 5);
 
-    expect(state.sql).toBe('delete from "tasks" where ("tasks"."id" = $1 and "tasks"."userId" = $2)');
+    expect(state.sql).toBe(
+      'delete from "tasks" where ("tasks"."id" = $1 and "tasks"."userId" = $2)'
+    );
     expect(state.params).toEqual([5, owner]);
   });
 });

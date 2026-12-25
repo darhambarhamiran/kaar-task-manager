@@ -48,14 +48,18 @@ export const users = pgTable(
     uniqueIndex("users_email_local_unique")
       .on(table.email)
       .where(sql`${table.loginMethod} = 'local'`),
-  ],
+  ]
 );
 
 export type User = typeof users.$inferSelect;
 export type InsertUser = typeof users.$inferInsert;
 
 export const priorityEnum = pgEnum("task_priority", ["low", "medium", "high"]);
-export const statusEnum = pgEnum("task_status", ["todo", "in_progress", "done"]);
+export const statusEnum = pgEnum("task_status", [
+  "todo",
+  "in_progress",
+  "done",
+]);
 
 export const tasks = pgTable(
   "tasks",
@@ -77,13 +81,10 @@ export const tasks = pgTable(
     index("tasks_user_status_updated_idx").on(
       table.userId,
       table.status,
-      table.updatedAt,
+      table.updatedAt
     ),
-    index("tasks_user_due_date_idx").on(
-      table.userId,
-      table.dueDate,
-    ),
-  ],
+    index("tasks_user_due_date_idx").on(table.userId, table.dueDate),
+  ]
 );
 
 export type Task = typeof tasks.$inferSelect;

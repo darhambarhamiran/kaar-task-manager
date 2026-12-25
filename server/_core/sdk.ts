@@ -1,4 +1,9 @@
-import { AXIOS_TIMEOUT_MS, COOKIE_NAME, ONE_YEAR_MS, decodeOAuthState } from "@shared/const";
+import {
+  AXIOS_TIMEOUT_MS,
+  COOKIE_NAME,
+  ONE_YEAR_MS,
+  decodeOAuthState,
+} from "@shared/const";
 import { ForbiddenError } from "@shared/_core/errors";
 import axios, { type AxiosInstance } from "axios";
 import { parse as parseCookieHeader } from "cookie";
@@ -33,7 +38,12 @@ const DELETE_USER_PATH = `/webdev.v1.WebDevAuthPublicService/DeleteUser`;
 
 /** A signed-in identity: the platform's user info, or what another identity provider's callback supplies. */
 export type OAuthUser = Pick<GetUserInfoResponse, "openId"> &
-  Partial<Pick<GetUserInfoResponse, "name" | "email" | "loginMethod" | "platform" | "teamRole">>;
+  Partial<
+    Pick<
+      GetUserInfoResponse,
+      "name" | "email" | "loginMethod" | "platform" | "teamRole"
+    >
+  >;
 
 export type ClientAssertion = {
   clientAssertionType: "urn:ietf:params:oauth:client-assertion-type:jwt-bearer";
@@ -47,12 +57,16 @@ const TEAM_ROLE_MIN_MAX_STALE_MS = 30 * 60_000;
 const TEAM_ROLE_RETRY_MS = 30_000;
 const TEAM_ROLE_CACHE_LIMIT = 10_000;
 const resolveTeamRoleTtlMs = (rawSeconds: unknown): number => {
-  if (typeof rawSeconds !== "number" || !Number.isFinite(rawSeconds) || rawSeconds <= 0) {
+  if (
+    typeof rawSeconds !== "number" ||
+    !Number.isFinite(rawSeconds) ||
+    rawSeconds <= 0
+  ) {
     return TEAM_ROLE_DEFAULT_TTL_MS;
   }
   return Math.min(
     TEAM_ROLE_MAX_TTL_MS,
-    Math.max(TEAM_ROLE_MIN_TTL_MS, Math.round(rawSeconds * 1000)),
+    Math.max(TEAM_ROLE_MIN_TTL_MS, Math.round(rawSeconds * 1000))
   );
 };
 type TeamRoleState = {
@@ -69,8 +83,12 @@ const normalizeTeamRole = (role: unknown): string | null => {
 const SAFE_ERROR_CODE_RE = /^[A-Z0-9_]{1,40}$/;
 
 function getHttpStatus(error: unknown): number | undefined {
-  const status = (error as { response?: { status?: unknown } } | null)?.response?.status;
-  return typeof status === "number" && Number.isInteger(status) && status >= 100 && status <= 599
+  const status = (error as { response?: { status?: unknown } } | null)?.response
+    ?.status;
+  return typeof status === "number" &&
+    Number.isInteger(status) &&
+    status >= 100 &&
+    status <= 599
     ? status
     : undefined;
 }
@@ -80,12 +98,27 @@ export function classifyAuthError(error: unknown): string {
   const httpStatus = getHttpStatus(error);
   if (httpStatus !== undefined) return `HTTP_${httpStatus}`;
   let current: unknown = error;
-  for (let depth = 0; depth < 4 && current && typeof current === "object"; depth++) {
-    const candidate = current as { code?: unknown; errno?: unknown; statusCode?: unknown; cause?: unknown };
-    if (typeof candidate.code === "string" && SAFE_ERROR_CODE_RE.test(candidate.code)) {
+  for (
+    let depth = 0;
+    depth < 4 && current && typeof current === "object";
+    depth++
+  ) {
+    const candidate = current as {
+      code?: unknown;
+      errno?: unknown;
+      statusCode?: unknown;
+      cause?: unknown;
+    };
+    if (
+      typeof candidate.code === "string" &&
+      SAFE_ERROR_CODE_RE.test(candidate.code)
+    ) {
       return candidate.code;
     }
-    if (typeof candidate.errno === "number" && Number.isInteger(candidate.errno)) {
+    if (
+      typeof candidate.errno === "number" &&
+      Number.isInteger(candidate.errno)
+    ) {
       return `ERRNO_${candidate.errno}`;
     }
     if (
@@ -184,7 +217,10 @@ export class SDKServer {
     }
     if (this.teamRoles.size >= TEAM_ROLE_CACHE_LIMIT) {
       for (const [id, entry] of this.teamRoles) {
-        if (!entry.inFlight && !entry.pendingLogins) { this.teamRoles.delete(id); break; }
+        if (!entry.inFlight && !entry.pendingLogins) {
+          this.teamRoles.delete(id);
+          break;
+        }
       }
       if (this.teamRoles.size >= TEAM_ROLE_CACHE_LIMIT) return undefined;
     }
@@ -197,7 +233,9 @@ export class SDKServer {
     // Install the flight before work runs, including synchronous mock clients.
     const flight = Promise.resolve().then(work);
     state.inFlight = flight;
-    try { await flight; } catch (error) {
+    try {
+      await flight;
+    } catch (error) {
       state.retryAt = Date.now() + TEAM_ROLE_RETRY_MS;
       throw error;
     } finally {
@@ -206,7 +244,8 @@ export class SDKServer {
   }
 
   async syncOAuthUser(userInfo: OAuthUser): Promise<void> {
-    if (!isNonEmptyString(userInfo.openId)) throw ForbiddenError("User identity missing");
+    if (!isNonEmptyString(userInfo.openId))
+      throw ForbiddenError("User identity missing");
     const state = this.roleState(userInfo.openId);
     if (!state) throw ForbiddenError("User sync capacity exceeded");
     // A login supersedes an old refresh, but must wait until that writer settles.
@@ -229,10 +268,16 @@ export class SDKServer {
         state.lastSuccess = Date.now();
         state.retryAt = 0;
       });
-    } finally { state.pendingLogins--; }
+    } finally {
+      state.pendingLogins--;
+    }
   }
 
-  private async refreshTeamRole(openId: string, jwtToken: string, state: TeamRoleState) {
+  private async refreshTeamRole(
+    openId: string,
+    jwtToken: string,
+    state: TeamRoleState
+  ) {
     if (state.inFlight) return state.inFlight;
     if (Date.now() < state.retryAt) return;
     await this.runRoleSync(state, async () => {
@@ -249,7 +294,11 @@ export class SDKServer {
         state.lastSuccess = undefined;
         state.role = currentRole;
       }
-      if (state.lastSuccess !== undefined && Date.now() - state.lastSuccess < this.teamRoleTtlMs) return;
+      if (
+        state.lastSuccess !== undefined &&
+        Date.now() - state.lastSuccess < this.teamRoleTtlMs
+      )
+        return;
       let teamRole: string | null;
       let success = false;
       try {
@@ -272,12 +321,18 @@ export class SDKServer {
             state.lastSuccess = undefined;
           }
           state.retryAt = Date.now() + TEAM_ROLE_RETRY_MS;
-          console.warn(`[Auth] Team role verification unavailable (${classifyAuthError(error)})`);
+          console.warn(
+            `[Auth] Team role verification unavailable (${classifyAuthError(error)})`
+          );
           return;
         }
       }
       // Unchanged canonical role: skip DB write so other instances retain their TTL.
-      if (success && teamRole === currentRole && current.teamRole === teamRole) {
+      if (
+        success &&
+        teamRole === currentRole &&
+        current.teamRole === teamRole
+      ) {
         state.role = currentRole;
         state.lastSuccess = Date.now();
         state.retryAt = 0;
@@ -290,13 +345,14 @@ export class SDKServer {
         openId,
         current.teamRole ?? null,
         teamRole,
-        new Date(),
+        new Date()
       );
       const updated = await db.getUserByOpenId(openId);
       const committedRole = normalizeTeamRole(updated?.teamRole);
       state.role = committedRole;
       // Establish freshness only when persisted role matches this verified result.
-      state.lastSuccess = success && committedRole === teamRole ? Date.now() : undefined;
+      state.lastSuccess =
+        success && committedRole === teamRole ? Date.now() : undefined;
       state.retryAt = 0;
     });
   }
@@ -501,7 +557,9 @@ export class SDKServer {
         name,
       };
     } catch (error) {
-      console.warn(`[Auth] Session verification failed (${classifyAuthError(error)})`);
+      console.warn(
+        `[Auth] Session verification failed (${classifyAuthError(error)})`
+      );
       return null;
     }
   }
@@ -537,7 +595,8 @@ export class SDKServer {
     if (!sessionToken && req.path.startsWith("/api/scheduled/")) {
       const ticket = cookies.get("app_session_id");
       const identity = await this.verifySession(ticket);
-      if (identity?.openId.startsWith(CRON_OPEN_ID_PREFIX)) sessionToken = ticket;
+      if (identity?.openId.startsWith(CRON_OPEN_ID_PREFIX))
+        sessionToken = ticket;
     }
 
     // 2. Fallback to the Authorization header (Preview auto-login via
@@ -590,7 +649,8 @@ export class SDKServer {
             state.lastSuccess = undefined;
             didFirstSync = true;
             const userInfo = await this.getUserInfoWithJwt(sessionToken ?? "");
-            if (userInfo.openId !== sessionUserId) throw ForbiddenError("User identity mismatch");
+            if (userInfo.openId !== sessionUserId)
+              throw ForbiddenError("User identity mismatch");
             this.applyServerTeamRoleTtl(userInfo.teamRoleTtlSeconds);
             const teamRole = normalizeTeamRole(userInfo.teamRole);
             const { inserted } = await db.createUserIfAbsent({
@@ -614,7 +674,9 @@ export class SDKServer {
         }
         user = await db.getUserByOpenId(sessionUserId);
       } catch (error) {
-        console.error(`[Auth] Failed to sync user from OAuth (${classifyAuthError(error)})`);
+        console.error(
+          `[Auth] Failed to sync user from OAuth (${classifyAuthError(error)})`
+        );
         throw ForbiddenError("Failed to sync user info");
       }
     }

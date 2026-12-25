@@ -40,8 +40,7 @@ export type RasterLayersOptions = Omit<ImageOptions, "model"> & {
 export type OrdinaryImageOptions = ImageOptions & { outputMode?: undefined };
 export type GenerateImageOptions = OrdinaryImageOptions;
 export type AnyGenerateImageOptions =
-  | GenerateImageOptions
-  | RasterLayersOptions;
+  GenerateImageOptions | RasterLayersOptions;
 
 export type GenerateImageResponse = {
   url?: string;

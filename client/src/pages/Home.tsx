@@ -96,7 +96,9 @@ function taskFields(task: Task): TaskFields {
 function LoadingPage() {
   return (
     <main className="loading-page" dir="rtl" aria-live="polite">
-      <div className="loading-mark"><LoaderCircle size={24} /></div>
+      <div className="loading-mark">
+        <LoaderCircle size={24} />
+      </div>
       <p>دفتر کارها در حال آماده‌شدن است…</p>
     </main>
   );
@@ -116,7 +118,8 @@ function LocalAuthForm() {
     setBusy(true);
     setError(null);
     try {
-      const endpoint = mode === "register" ? "/api/auth/register" : "/api/auth/login";
+      const endpoint =
+        mode === "register" ? "/api/auth/register" : "/api/auth/login";
       const body =
         mode === "register"
           ? { email, password, name: name.trim() || undefined }
@@ -126,9 +129,15 @@ function LocalAuthForm() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(body),
       });
-      const data = (await response.json().catch(() => ({}))) as { error?: string };
+      const data = (await response.json().catch(() => ({}))) as {
+        error?: string;
+      };
       if (!response.ok) {
-        setError(typeof data.error === "string" ? data.error : "انجام نشد. دوباره تلاش کن.");
+        setError(
+          typeof data.error === "string"
+            ? data.error
+            : "انجام نشد. دوباره تلاش کن."
+        );
         return;
       }
       // Session cookie is set; a full reload rebuilds the app around it.
@@ -144,7 +153,9 @@ function LocalAuthForm() {
     <form className="local-auth-form" onSubmit={submit}>
       {mode === "register" && (
         <>
-          <label className="field-label" htmlFor="local-name">نام <small>اختیاری</small></label>
+          <label className="field-label" htmlFor="local-name">
+            نام <small>اختیاری</small>
+          </label>
           <input
             id="local-name"
             className="form-control"
@@ -156,7 +167,9 @@ function LocalAuthForm() {
           />
         </>
       )}
-      <label className="field-label" htmlFor="local-email">ایمیل</label>
+      <label className="field-label" htmlFor="local-email">
+        ایمیل
+      </label>
       <input
         id="local-email"
         className="form-control"
@@ -169,7 +182,9 @@ function LocalAuthForm() {
         onChange={event => setEmail(event.target.value)}
         placeholder="you@example.com"
       />
-      <label className="field-label" htmlFor="local-password">گذرواژه</label>
+      <label className="field-label" htmlFor="local-password">
+        گذرواژه
+      </label>
       <input
         id="local-password"
         className="form-control"
@@ -194,7 +209,11 @@ function LocalAuthForm() {
         className="primary-button local-auth-submit"
         disabled={busy || !email.trim() || password.length < 8}
       >
-        {busy ? <LoaderCircle className="spin" size={16} /> : <Check size={16} />}
+        {busy ? (
+          <LoaderCircle className="spin" size={16} />
+        ) : (
+          <Check size={16} />
+        )}
         <span>{mode === "register" ? "ساخت حساب و ورود" : "ورود"}</span>
       </button>
       <button
@@ -205,13 +224,21 @@ function LocalAuthForm() {
           setError(null);
         }}
       >
-        {mode === "register" ? "حساب دارم؛ برگرد به ورود" : "حساب ندارم؛ ساخت حساب تازه"}
+        {mode === "register"
+          ? "حساب دارم؛ برگرد به ورود"
+          : "حساب ندارم؛ ساخت حساب تازه"}
       </button>
     </form>
   );
 }
 
-function LoginPage({ onRetry, authError }: { onRetry?: () => void; authError?: boolean }) {
+function LoginPage({
+  onRetry,
+  authError,
+}: {
+  onRetry?: () => void;
+  authError?: boolean;
+}) {
   const [manusHint, setManusHint] = useState(false);
   return (
     <main className="login-page" dir="rtl">
@@ -224,14 +251,25 @@ function LoginPage({ onRetry, authError }: { onRetry?: () => void; authError?: b
       </header>
       <section className="login-content">
         <div className="login-copy">
-          <span className="eyebrow"><Sparkles size={15} /> کمی نظم، کمی آرامش</span>
-          <h1>کارها را از ذهنت بیرون بیاور؛<br /><em>جایشان اینجاست.</em></h1>
-          <p className="login-lede">یک جای خلوت برای نوشتن کارها، تعیین اولویت و دیدن قدم بعدی. کارهایت به حساب خودت وصل می‌مانند و از دستگاه‌های مختلف در دسترس‌اند.</p>
+          <span className="eyebrow">
+            <Sparkles size={15} /> کمی نظم، کمی آرامش
+          </span>
+          <h1>
+            کارها را از ذهنت بیرون بیاور؛
+            <br />
+            <em>جایشان اینجاست.</em>
+          </h1>
+          <p className="login-lede">
+            یک جای خلوت برای نوشتن کارها، تعیین اولویت و دیدن قدم بعدی. کارهایت
+            به حساب خودت وصل می‌مانند و از دستگاه‌های مختلف در دسترس‌اند.
+          </p>
           {authError ? (
             <div className="login-error" role="alert">
               <CircleAlert size={18} />
               <span>اتصال به حساب برقرار نشد. دوباره تلاش کن.</span>
-              <button className="text-button" onClick={onRetry}>تلاش دوباره</button>
+              <button className="text-button" onClick={onRetry}>
+                تلاش دوباره
+              </button>
             </div>
           ) : (
             <>
@@ -251,26 +289,52 @@ function LoginPage({ onRetry, authError }: { onRetry?: () => void; authError?: b
                 <ChevronDown size={17} className="login-arrow" />
               </button>
               {manusHint && (
-                <p className="login-footnote">ورود با Manus در این محیط تنظیم نشده است؛ با ایمیل و گذرواژه وارد شو.</p>
+                <p className="login-footnote">
+                  ورود با Manus در این محیط تنظیم نشده است؛ با ایمیل و گذرواژه
+                  وارد شو.
+                </p>
               )}
             </>
           )}
           <div className="local-auth">
-            <div className="local-divider"><span>یا با ایمیل</span></div>
+            <div className="local-divider">
+              <span>یا با ایمیل</span>
+            </div>
             <LocalAuthForm />
           </div>
-          <p className="login-footnote">با ورود ایمیلی، گذرواژه‌ات به‌شکل رمزنگاری‌شده ذخیره می‌شود و فقط برای همین ورود استفاده می‌شود.</p>
+          <p className="login-footnote">
+            با ورود ایمیلی، گذرواژه‌ات به‌شکل رمزنگاری‌شده ذخیره می‌شود و فقط
+            برای همین ورود استفاده می‌شود.
+          </p>
         </div>
         <div className="login-note" aria-hidden="true">
           <div className="note-tape" />
-          <div className="note-topline"><span>Kaar / دفتر امروز</span><span className="note-date">{todayDate.format(new Date())}</span></div>
-          <div className="note-rule"><span className="note-check"><Check size={14} /></span><span className="note-line strong-line" /></div>
-          <div className="note-rule"><span className="note-check empty-check" /><span className="note-line medium-line" /></div>
-          <div className="note-rule"><span className="note-check empty-check" /><span className="note-line short-line" /></div>
-          <div className="note-footer"><span className="note-dot" /> یک قدم در هر بار</div>
+          <div className="note-topline">
+            <span>Kaar / دفتر امروز</span>
+            <span className="note-date">{todayDate.format(new Date())}</span>
+          </div>
+          <div className="note-rule">
+            <span className="note-check">
+              <Check size={14} />
+            </span>
+            <span className="note-line strong-line" />
+          </div>
+          <div className="note-rule">
+            <span className="note-check empty-check" />
+            <span className="note-line medium-line" />
+          </div>
+          <div className="note-rule">
+            <span className="note-check empty-check" />
+            <span className="note-line short-line" />
+          </div>
+          <div className="note-footer">
+            <span className="note-dot" /> یک قدم در هر بار
+          </div>
         </div>
       </section>
-      <footer className="login-footer">ساخته شده برای کارهای روزمره؛ نه شلوغ‌کردن روز.</footer>
+      <footer className="login-footer">
+        ساخته شده برای کارهای روزمره؛ نه شلوغ‌کردن روز.
+      </footer>
     </main>
   );
 }
@@ -289,7 +353,9 @@ function TaskForm({
   const [title, setTitle] = useState(initial?.title ?? "");
   const [description, setDescription] = useState(initial?.description ?? "");
   const [dueDate, setDueDate] = useState(initial?.dueDate ?? "");
-  const [priority, setPriority] = useState<TaskPriority>(initial?.priority ?? "medium");
+  const [priority, setPriority] = useState<TaskPriority>(
+    initial?.priority ?? "medium"
+  );
   const [status, setStatus] = useState<TaskStatus>(initial?.status ?? "todo");
 
   function submit(event: FormEvent<HTMLFormElement>) {
@@ -307,7 +373,9 @@ function TaskForm({
 
   return (
     <form className="task-form" onSubmit={submit}>
-      <label className="field-label" htmlFor="task-title">عنوان کار <span aria-hidden="true">*</span></label>
+      <label className="field-label" htmlFor="task-title">
+        عنوان کار <span aria-hidden="true">*</span>
+      </label>
       <input
         id="task-title"
         className="form-control"
@@ -318,7 +386,9 @@ function TaskForm({
         onChange={event => setTitle(event.target.value)}
         placeholder="مثلاً: تماس با پزشک"
       />
-      <label className="field-label" htmlFor="task-description">توضیحات <small>اختیاری</small></label>
+      <label className="field-label" htmlFor="task-description">
+        توضیحات <small>اختیاری</small>
+      </label>
       <textarea
         id="task-description"
         className="form-control form-textarea"
@@ -330,7 +400,9 @@ function TaskForm({
       />
       <div className="form-row">
         <div className="form-field">
-          <label className="field-label" htmlFor="task-due-date">مهلت انجام</label>
+          <label className="field-label" htmlFor="task-due-date">
+            مهلت انجام
+          </label>
           <input
             id="task-due-date"
             className="form-control"
@@ -340,8 +412,15 @@ function TaskForm({
           />
         </div>
         <div className="form-field">
-          <label className="field-label" htmlFor="task-priority">اولویت</label>
-          <select id="task-priority" className="form-control" value={priority} onChange={event => setPriority(event.target.value as TaskPriority)}>
+          <label className="field-label" htmlFor="task-priority">
+            اولویت
+          </label>
+          <select
+            id="task-priority"
+            className="form-control"
+            value={priority}
+            onChange={event => setPriority(event.target.value as TaskPriority)}
+          >
             <option value="low">کم</option>
             <option value="medium">معمولی</option>
             <option value="high">زیاد</option>
@@ -349,17 +428,34 @@ function TaskForm({
         </div>
       </div>
       <div className="form-field">
-        <label className="field-label" htmlFor="task-status">وضعیت</label>
-        <select id="task-status" className="form-control" value={status} onChange={event => setStatus(event.target.value as TaskStatus)}>
+        <label className="field-label" htmlFor="task-status">
+          وضعیت
+        </label>
+        <select
+          id="task-status"
+          className="form-control"
+          value={status}
+          onChange={event => setStatus(event.target.value as TaskStatus)}
+        >
           <option value="todo">انجام‌نشده</option>
           <option value="in_progress">در حال انجام</option>
           <option value="done">انجام‌شده</option>
         </select>
       </div>
       <DialogFooter className="form-actions">
-        <button type="button" className="secondary-button" onClick={onCancel}>انصراف</button>
-        <button type="submit" className="primary-button" disabled={busy || !title.trim()}>
-          {busy ? <LoaderCircle className="spin" size={17} /> : <Check size={17} />}
+        <button type="button" className="secondary-button" onClick={onCancel}>
+          انصراف
+        </button>
+        <button
+          type="submit"
+          className="primary-button"
+          disabled={busy || !title.trim()}
+        >
+          {busy ? (
+            <LoaderCircle className="spin" size={17} />
+          ) : (
+            <Check size={17} />
+          )}
           <span>{initial ? "ذخیرهٔ تغییرات" : "ثبت کار"}</span>
         </button>
       </DialogFooter>
@@ -380,13 +476,22 @@ function TaskRow({
   onStatusChange: (status: TaskStatus) => void;
   busy: boolean;
 }) {
-  const isOverdue = task.dueDate && task.status !== "done" && task.dueDate < localIsoDate(new Date());
+  const isOverdue =
+    task.dueDate &&
+    task.status !== "done" &&
+    task.dueDate < localIsoDate(new Date());
   return (
-    <article className={`task-row ${task.status === "done" ? "task-row-done" : ""}`}>
+    <article
+      className={`task-row ${task.status === "done" ? "task-row-done" : ""}`}
+    >
       <button
         type="button"
         className={`completion-toggle ${task.status === "done" ? "is-complete" : ""}`}
-        aria-label={task.status === "done" ? `بازکردن دوبارهٔ ${task.title}` : `علامت‌زدن ${task.title} به‌عنوان انجام‌شده`}
+        aria-label={
+          task.status === "done"
+            ? `بازکردن دوبارهٔ ${task.title}`
+            : `علامت‌زدن ${task.title} به‌عنوان انجام‌شده`
+        }
         disabled={busy}
         onClick={() => onStatusChange(task.status === "done" ? "todo" : "done")}
       >
@@ -395,14 +500,20 @@ function TaskRow({
       <div className="task-main">
         <div className="task-title-line">
           <h3 className="task-title">{task.title}</h3>
-          <span className={`priority-tag priority-${task.priority}`}><span className="priority-dot" />اولویت {priorityLabels[task.priority]}</span>
+          <span className={`priority-tag priority-${task.priority}`}>
+            <span className="priority-dot" />
+            اولویت {priorityLabels[task.priority]}
+          </span>
         </div>
-        {task.description && <p className="task-description">{task.description}</p>}
+        {task.description && (
+          <p className="task-description">{task.description}</p>
+        )}
         <div className="task-meta">
           {task.dueDate && (
             <span className={`due-date ${isOverdue ? "due-overdue" : ""}`}>
               <CalendarDays size={14} />
-              {isOverdue ? "گذشته از مهلت · " : "مهلت · "}{formatDate(task.dueDate)}
+              {isOverdue ? "گذشته از مهلت · " : "مهلت · "}
+              {formatDate(task.dueDate)}
             </span>
           )}
           <label className="status-select-label">
@@ -411,7 +522,9 @@ function TaskRow({
               className={`status-select status-${task.status}`}
               value={task.status}
               disabled={busy}
-              onChange={event => onStatusChange(event.target.value as TaskStatus)}
+              onChange={event =>
+                onStatusChange(event.target.value as TaskStatus)
+              }
             >
               <option value="todo">{statusLabels.todo}</option>
               <option value="in_progress">{statusLabels.in_progress}</option>
@@ -421,10 +534,22 @@ function TaskRow({
         </div>
       </div>
       <div className="task-actions">
-        <button type="button" className="icon-button" onClick={onEdit} aria-label={`ویرایش ${task.title}`} title="ویرایش">
+        <button
+          type="button"
+          className="icon-button"
+          onClick={onEdit}
+          aria-label={`ویرایش ${task.title}`}
+          title="ویرایش"
+        >
           <Pencil size={16} />
         </button>
-        <button type="button" className="icon-button danger-icon" onClick={onDelete} aria-label={`حذف ${task.title}`} title="حذف">
+        <button
+          type="button"
+          className="icon-button danger-icon"
+          onClick={onDelete}
+          aria-label={`حذف ${task.title}`}
+          title="حذف"
+        >
           <Trash2 size={16} />
         </button>
       </div>
@@ -436,7 +561,9 @@ export default function Home() {
   const auth = useAuth();
   const utils = trpc.useUtils();
   const [filter, setFilter] = useState<Filter>("all");
-  const [editingTask, setEditingTask] = useState<Task | null | undefined>(undefined);
+  const [editingTask, setEditingTask] = useState<Task | null | undefined>(
+    undefined
+  );
   const [deletingTask, setDeletingTask] = useState<Task | null>(null);
 
   const tasksQuery = trpc.tasks.list.useQuery(undefined, {
@@ -454,7 +581,8 @@ export default function Home() {
   });
   const updateMutation = trpc.tasks.update.useMutation({
     onSuccess: () => saveSuccess("تغییرات ذخیره شد."),
-    onError: error => toast.error(apiErrorMessage(error, "ذخیرهٔ تغییرات انجام نشد.")),
+    onError: error =>
+      toast.error(apiErrorMessage(error, "ذخیرهٔ تغییرات انجام نشد.")),
   });
   const deleteMutation = trpc.tasks.delete.useMutation({
     onSuccess: async () => {
@@ -466,13 +594,20 @@ export default function Home() {
   });
 
   const allTasks = tasksQuery.data ?? [];
-  const counts = useMemo(() => ({
-    todo: allTasks.filter(task => task.status === "todo").length,
-    in_progress: allTasks.filter(task => task.status === "in_progress").length,
-    done: allTasks.filter(task => task.status === "done").length,
-  }), [allTasks]);
+  const counts = useMemo(
+    () => ({
+      todo: allTasks.filter(task => task.status === "todo").length,
+      in_progress: allTasks.filter(task => task.status === "in_progress")
+        .length,
+      done: allTasks.filter(task => task.status === "done").length,
+    }),
+    [allTasks]
+  );
   const visibleTasks = useMemo(() => {
-    const selected = filter === "all" ? allTasks : allTasks.filter(task => task.status === filter);
+    const selected =
+      filter === "all"
+        ? allTasks
+        : allTasks.filter(task => task.status === filter);
     return [...selected].sort((a, b) => {
       if (a.status === "done" && b.status !== "done") return 1;
       if (b.status === "done" && a.status !== "done") return -1;
@@ -484,7 +619,13 @@ export default function Home() {
   }, [allTasks, filter]);
 
   if (auth.loading) return <LoadingPage />;
-  if (!auth.user) return <LoginPage authError={Boolean(auth.error)} onRetry={() => void auth.refresh()} />;
+  if (!auth.user)
+    return (
+      <LoginPage
+        authError={Boolean(auth.error)}
+        onRetry={() => void auth.refresh()}
+      />
+    );
 
   const mutationBusy = updateMutation.isPending || deleteMutation.isPending;
   const saving = createMutation.isPending || updateMutation.isPending;
@@ -515,74 +656,159 @@ export default function Home() {
         </a>
         <div className="header-right">
           <span className="today-label">{todayDate.format(new Date())}</span>
-          <span className="user-chip" title={auth.user.email ?? auth.user.name ?? "حساب کاربری"}>
+          <span
+            className="user-chip"
+            title={auth.user.email ?? auth.user.name ?? "حساب کاربری"}
+          >
             <span className="user-avatar">{greetingName.slice(0, 1)}</span>
             <span className="user-name">{greetingName}</span>
           </span>
           <button
             type="button"
             className="icon-button logout-button"
-            onClick={() => void auth.logout().then(() => toast.success("از حساب خارج شدی.")).catch(() => toast.error("خروج انجام نشد. دوباره تلاش کن."))}
+            onClick={() =>
+              void auth
+                .logout()
+                .then(() => toast.success("از حساب خارج شدی."))
+                .catch(() => toast.error("خروج انجام نشد. دوباره تلاش کن."))
+            }
             aria-label="خروج از حساب"
             title="خروج"
-          ><LogOut size={17} /></button>
+          >
+            <LogOut size={17} />
+          </button>
         </div>
       </header>
 
       <div className="main-content">
         <section className="welcome-row">
           <div>
-            <span className="eyebrow"><span className="eyebrow-rule" />دفتر کارهای تو</span>
-            <h1>سلام {greetingName}، <em>از کجا شروع کنیم؟</em></h1>
-            <p className="welcome-subtitle">همه‌چیز را روی کاغذ بیاور؛ بعد یکی‌یکی جلو برو.</p>
+            <span className="eyebrow">
+              <span className="eyebrow-rule" />
+              دفتر کارهای تو
+            </span>
+            <h1>
+              سلام {greetingName}، <em>از کجا شروع کنیم؟</em>
+            </h1>
+            <p className="welcome-subtitle">
+              همه‌چیز را روی کاغذ بیاور؛ بعد یکی‌یکی جلو برو.
+            </p>
           </div>
-          <button type="button" className="primary-button add-task-button" onClick={() => setEditingTask(null)}>
+          <button
+            type="button"
+            className="primary-button add-task-button"
+            onClick={() => setEditingTask(null)}
+          >
             <Plus size={18} /> <span>کار تازه</span>
           </button>
         </section>
 
         <section className="overview-strip" aria-label="خلاصهٔ کارها">
-          <div className="overview-intro"><ClipboardList size={18} /><span>خلاصهٔ دفتر</span></div>
-          <div className="overview-stat"><strong>{allTasks.length.toLocaleString("fa-IR")}</strong><span>همهٔ کارها</span></div>
-          <div className="overview-stat"><strong>{counts.todo.toLocaleString("fa-IR")}</strong><span>در انتظار</span></div>
-          <div className="overview-stat"><strong>{counts.in_progress.toLocaleString("fa-IR")}</strong><span>در جریان</span></div>
-          <div className="overview-stat"><strong>{counts.done.toLocaleString("fa-IR")}</strong><span>تمام‌شده</span></div>
-          <div className="overview-motif" aria-hidden="true"><CheckCheck size={23} /></div>
+          <div className="overview-intro">
+            <ClipboardList size={18} />
+            <span>خلاصهٔ دفتر</span>
+          </div>
+          <div className="overview-stat">
+            <strong>{allTasks.length.toLocaleString("fa-IR")}</strong>
+            <span>همهٔ کارها</span>
+          </div>
+          <div className="overview-stat">
+            <strong>{counts.todo.toLocaleString("fa-IR")}</strong>
+            <span>در انتظار</span>
+          </div>
+          <div className="overview-stat">
+            <strong>{counts.in_progress.toLocaleString("fa-IR")}</strong>
+            <span>در جریان</span>
+          </div>
+          <div className="overview-stat">
+            <strong>{counts.done.toLocaleString("fa-IR")}</strong>
+            <span>تمام‌شده</span>
+          </div>
+          <div className="overview-motif" aria-hidden="true">
+            <CheckCheck size={23} />
+          </div>
         </section>
 
         <section className="tasks-section" aria-labelledby="tasks-heading">
           <div className="section-heading">
             <div>
               <span className="eyebrow small-eyebrow">فهرست امروز و فردا</span>
-              <h2 id="tasks-heading">کارها <span className="heading-count">{allTasks.length.toLocaleString("fa-IR")}</span></h2>
+              <h2 id="tasks-heading">
+                کارها{" "}
+                <span className="heading-count">
+                  {allTasks.length.toLocaleString("fa-IR")}
+                </span>
+              </h2>
             </div>
-            <button type="button" className="secondary-button compact-add" onClick={() => setEditingTask(null)}><Plus size={16} /> افزودن</button>
+            <button
+              type="button"
+              className="secondary-button compact-add"
+              onClick={() => setEditingTask(null)}
+            >
+              <Plus size={16} /> افزودن
+            </button>
           </div>
 
           <nav className="filter-tabs" aria-label="فیلتر کارها">
             {filters.map(item => (
-              <button key={item.id} type="button" className={`filter-tab ${filter === item.id ? "active" : ""}`} onClick={() => setFilter(item.id)}>
+              <button
+                key={item.id}
+                type="button"
+                className={`filter-tab ${filter === item.id ? "active" : ""}`}
+                onClick={() => setFilter(item.id)}
+              >
                 {item.label}
-                {item.id !== "all" && <span className="filter-count">{counts[item.id].toLocaleString("fa-IR")}</span>}
+                {item.id !== "all" && (
+                  <span className="filter-count">
+                    {counts[item.id].toLocaleString("fa-IR")}
+                  </span>
+                )}
               </button>
             ))}
           </nav>
 
           {tasksQuery.isLoading ? (
-            <div className="state-panel"><LoaderCircle className="spin" size={24} /><p>کارها در حال بارگیری‌اند…</p></div>
+            <div className="state-panel">
+              <LoaderCircle className="spin" size={24} />
+              <p>کارها در حال بارگیری‌اند…</p>
+            </div>
           ) : tasksQuery.isError ? (
             <div className="state-panel error-panel" role="alert">
               <CircleAlert size={26} />
               <h3>بارگیری کارها انجام نشد</h3>
               <p>اتصال را بررسی کن و دوباره تلاش کن.</p>
-              <button type="button" className="secondary-button" onClick={() => void tasksQuery.refetch()}><RotateCcw size={16} /> تلاش دوباره</button>
+              <button
+                type="button"
+                className="secondary-button"
+                onClick={() => void tasksQuery.refetch()}
+              >
+                <RotateCcw size={16} /> تلاش دوباره
+              </button>
             </div>
           ) : visibleTasks.length === 0 ? (
             <div className="state-panel empty-panel">
-              <div className="empty-icon"><ClipboardList size={25} /></div>
-              <h3>{allTasks.length === 0 ? "دفترت هنوز خالی است" : "کاری در این بخش نیست"}</h3>
-              <p>{allTasks.length === 0 ? "اولین کار را ثبت کن تا از ذهنت بیرون بیاید و جایی امن بماند." : "می‌توانی فیلتر دیگری انتخاب کنی یا یک کار تازه بسازی."}</p>
-              {allTasks.length === 0 && <button type="button" className="primary-button" onClick={() => setEditingTask(null)}><Plus size={17} /> ثبت اولین کار</button>}
+              <div className="empty-icon">
+                <ClipboardList size={25} />
+              </div>
+              <h3>
+                {allTasks.length === 0
+                  ? "دفترت هنوز خالی است"
+                  : "کاری در این بخش نیست"}
+              </h3>
+              <p>
+                {allTasks.length === 0
+                  ? "اولین کار را ثبت کن تا از ذهنت بیرون بیاید و جایی امن بماند."
+                  : "می‌توانی فیلتر دیگری انتخاب کنی یا یک کار تازه بسازی."}
+              </p>
+              {allTasks.length === 0 && (
+                <button
+                  type="button"
+                  className="primary-button"
+                  onClick={() => setEditingTask(null)}
+                >
+                  <Plus size={17} /> ثبت اولین کار
+                </button>
+              )}
             </div>
           ) : (
             <div className="task-list">
@@ -598,33 +824,89 @@ export default function Home() {
               ))}
             </div>
           )}
-          <div className="list-footer"><span className="footer-stamp">K</span><span>قدم‌به‌قدم کافی است.</span><span className="list-footer-count">{visibleTasks.length.toLocaleString("fa-IR")} مورد نمایش داده می‌شود</span></div>
+          <div className="list-footer">
+            <span className="footer-stamp">K</span>
+            <span>قدم‌به‌قدم کافی است.</span>
+            <span className="list-footer-count">
+              {visibleTasks.length.toLocaleString("fa-IR")} مورد نمایش داده
+              می‌شود
+            </span>
+          </div>
         </section>
-        <footer className="app-footer"><span>کارها برای حساب تو خصوصی می‌مانند.</span><span>دفتر Kaar <span className="footer-separator">·</span> نسخهٔ آغازین</span></footer>
+        <footer className="app-footer">
+          <span>کارها برای حساب تو خصوصی می‌مانند.</span>
+          <span>
+            دفتر Kaar <span className="footer-separator">·</span> نسخهٔ آغازین
+          </span>
+        </footer>
       </div>
 
-      <Dialog open={editingTask !== undefined} onOpenChange={open => { if (!open) setEditingTask(undefined); }}>
+      <Dialog
+        open={editingTask !== undefined}
+        onOpenChange={open => {
+          if (!open) setEditingTask(undefined);
+        }}
+      >
         <DialogContent dir="rtl" className="task-dialog">
           <DialogHeader className="dialog-heading">
-            <span className="dialog-kicker">{editingTask ? "ویرایش دفتر" : "یک برگهٔ تازه"}</span>
-            <DialogTitle>{editingTask ? "تغییر جزئیات کار" : "کار تازه‌ات را بنویس"}</DialogTitle>
-            <DialogDescription>عنوان را بنویس؛ بقیهٔ جزئیات را هر وقت خواستی می‌توانی اضافه کنی.</DialogDescription>
+            <span className="dialog-kicker">
+              {editingTask ? "ویرایش دفتر" : "یک برگهٔ تازه"}
+            </span>
+            <DialogTitle>
+              {editingTask ? "تغییر جزئیات کار" : "کار تازه‌ات را بنویس"}
+            </DialogTitle>
+            <DialogDescription>
+              عنوان را بنویس؛ بقیهٔ جزئیات را هر وقت خواستی می‌توانی اضافه کنی.
+            </DialogDescription>
           </DialogHeader>
-          {editingTask !== undefined && <TaskForm key={editingTask?.id ?? "new"} initial={editingTask} busy={saving} onSubmit={saveTask} onCancel={() => setEditingTask(undefined)} />}
+          {editingTask !== undefined && (
+            <TaskForm
+              key={editingTask?.id ?? "new"}
+              initial={editingTask}
+              busy={saving}
+              onSubmit={saveTask}
+              onCancel={() => setEditingTask(undefined)}
+            />
+          )}
         </DialogContent>
       </Dialog>
 
-      <Dialog open={Boolean(deletingTask)} onOpenChange={open => { if (!open && !deleteMutation.isPending) setDeletingTask(null); }}>
+      <Dialog
+        open={Boolean(deletingTask)}
+        onOpenChange={open => {
+          if (!open && !deleteMutation.isPending) setDeletingTask(null);
+        }}
+      >
         <DialogContent dir="rtl" className="delete-dialog">
           <DialogHeader className="dialog-heading">
-            <div className="delete-icon"><Trash2 size={19} /></div>
+            <div className="delete-icon">
+              <Trash2 size={19} />
+            </div>
             <DialogTitle>این کار حذف شود؟</DialogTitle>
-            <DialogDescription>«{deletingTask?.title}» برای همیشه از فهرستت پاک می‌شود.</DialogDescription>
+            <DialogDescription>
+              «{deletingTask?.title}» برای همیشه از فهرستت پاک می‌شود.
+            </DialogDescription>
           </DialogHeader>
           <DialogFooter className="form-actions">
-            <button type="button" className="secondary-button" onClick={() => setDeletingTask(null)} disabled={deleteMutation.isPending}>انصراف</button>
-            <button type="button" className="danger-button" onClick={requestDelete} disabled={deleteMutation.isPending}>
-              {deleteMutation.isPending ? <LoaderCircle className="spin" size={17} /> : <Trash2 size={16} />}
+            <button
+              type="button"
+              className="secondary-button"
+              onClick={() => setDeletingTask(null)}
+              disabled={deleteMutation.isPending}
+            >
+              انصراف
+            </button>
+            <button
+              type="button"
+              className="danger-button"
+              onClick={requestDelete}
+              disabled={deleteMutation.isPending}
+            >
+              {deleteMutation.isPending ? (
+                <LoaderCircle className="spin" size={17} />
+              ) : (
+                <Trash2 size={16} />
+              )}
               حذف کار
             </button>
           </DialogFooter>

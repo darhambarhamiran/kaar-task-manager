@@ -19,16 +19,22 @@ describe("task input validation", () => {
     });
   });
 
-  it.each(["2026-02-30", "2026-2-3", "not-a-date"]) (
+  it.each(["2026-02-30", "2026-2-3", "not-a-date"])(
     "rejects an invalid date: %s",
     dueDate => {
-      expect(createTaskSchema.safeParse({ ...validTask, dueDate }).success).toBe(false);
-    },
+      expect(
+        createTaskSchema.safeParse({ ...validTask, dueDate }).success
+      ).toBe(false);
+    }
   );
 
   it("rejects an empty title and unsupported status", () => {
-    expect(createTaskSchema.safeParse({ ...validTask, title: "   " }).success).toBe(false);
-    expect(createTaskSchema.safeParse({ ...validTask, status: "blocked" }).success).toBe(false);
+    expect(
+      createTaskSchema.safeParse({ ...validTask, title: "   " }).success
+    ).toBe(false);
+    expect(
+      createTaskSchema.safeParse({ ...validTask, status: "blocked" }).success
+    ).toBe(false);
   });
 });
 
@@ -40,6 +46,8 @@ describe("task API access", () => {
       res: {} as TrpcContext["res"],
     };
     const caller = appRouter.createCaller(ctx);
-    await expect(caller.tasks.list()).rejects.toMatchObject({ code: "UNAUTHORIZED" });
+    await expect(caller.tasks.list()).rejects.toMatchObject({
+      code: "UNAUTHORIZED",
+    });
   });
 });

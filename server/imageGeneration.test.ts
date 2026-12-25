@@ -104,8 +104,8 @@ describe("raster layer images", () => {
       outputMode: "GENERATE_IMAGE_OUTPUT_MODE_RASTER_LAYERS",
       originalImages: [],
     });
-    const keys = [1, 3].map(
-      i => new URL(request.mock.calls[i][0]).searchParams.get("path")!
+    const keys = [1, 3].map(i =>
+      new URL(request.mock.calls[i][0]).searchParams.get("path")!
     );
     expect(keys[0]).toMatch(
       /^public\/generated\/[0-9a-f-]{36}\/001_[0-9a-f]{8}\.png$/

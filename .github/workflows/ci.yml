@@ -26,6 +26,9 @@ jobs:
       - name: TypeScript check
         run: pnpm check
 
+      - name: Format check (Prettier)
+        run: pnpm exec prettier --check .
+
       - name: Unit tests (DB-free)
         run: pnpm test
 

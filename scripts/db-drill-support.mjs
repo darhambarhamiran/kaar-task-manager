@@ -37,7 +37,9 @@ async function loadDatabaseUrl() {
   } catch {
     // فایل .env وجود ندارد؛ پایین‌تر خطای واضح می‌دهیم.
   }
-  fail("DATABASE_URL پیدا نشد؛ آن را به محیط اضافه کن (در Actions از Secret خوانده می‌شود).");
+  fail(
+    "DATABASE_URL پیدا نشد؛ آن را به محیط اضافه کن (در Actions از Secret خوانده می‌شود)."
+  );
 }
 
 function parseConnection(uri) {
@@ -48,16 +50,22 @@ function parseConnection(uri) {
     // شکل یونیکس‌ساکت (postgresql:///db?host=/path) در WHATWG URL درست پارس نمی‌شود؛
     // host مصنوعی می‌گذاریم — پارامتر host کوئری در پایین‌تر بردارنده می‌شود.
     try {
-      parsed = new URL(uri.replace(/^(postgres(ql)?:\/\/)([^@/]*@)?\//, "$1$3localhost/"));
+      parsed = new URL(
+        uri.replace(/^(postgres(ql)?:\/\/)([^@/]*@)?\//, "$1$3localhost/")
+      );
     } catch {
-      fail("شکل DATABASE_URL درست نیست؛ باید چیزی مثل postgres://user:pass@host:5432/dbname باشد.");
+      fail(
+        "شکل DATABASE_URL درست نیست؛ باید چیزی مثل postgres://user:pass@host:5432/dbname باشد."
+      );
     }
   }
   const scheme = parsed.protocol.replace(":", "").toLowerCase();
   if (scheme !== "postgres" && scheme !== "postgresql") {
     fail(`DATABASE_URL باید از نوع postgres باشد؛ الان «${scheme}» است.`);
   }
-  const database = decodeURIComponent(parsed.pathname.replace(/^\/+/, "")).split("?")[0];
+  const database = decodeURIComponent(
+    parsed.pathname.replace(/^\/+/, "")
+  ).split("?")[0];
   if (!database) {
     fail("نام دیتابیس در انتهای DATABASE_URL پیدا نشد (بخش بعد از آخرین /).");
   }
@@ -75,7 +83,11 @@ function parseConnection(uri) {
 // درایور pg در حالت پیکربندیِ شیء sslmode را نمی‌خواند (فقط در رشتهٔ اتصال)؛
 // همین‌جا به گزینهٔ ssl معادل ترجمه می‌کنیم تا با Neon از طریق TLS وصل شود.
 function sslOptionFor(connection) {
-  if (!connection.sslmode || connection.sslmode === "disable" || connection.sslmode === "prefer") {
+  if (
+    !connection.sslmode ||
+    connection.sslmode === "disable" ||
+    connection.sslmode === "prefer"
+  ) {
     return undefined; // رفتار پیش‌فرض pg
   }
   // sslmode=require/verify-ca/verify-full: اتصال TLS الزامی است؛
@@ -115,11 +127,11 @@ async function main() {
   const base = parseConnection(await loadDatabaseUrl());
 
   if (command === "create") {
-    await withConnection(base, async (conn) => {
+    await withConnection(base, async conn => {
       // CREATE DATABASE IF NOT EXISTS در Postgres نداریم؛ اول چک می‌کنیم.
       const exists = await conn.query(
         "SELECT 1 FROM pg_database WHERE datname = $1",
-        [SCRATCH_DB],
+        [SCRATCH_DB]
       );
       if (exists.rowCount === 0) {
         // CREATE DATABASE داخل تراکنش ممکن نیست؛ کلاینت تک‌کوئری است، مشکلی ندارد.
@@ -135,21 +147,23 @@ async function main() {
 
   if (command === "count") {
     const scratch = { ...base, database: SCRATCH_DB };
-    await withConnection(scratch, async (conn) => {
+    await withConnection(scratch, async conn => {
       // فهرست جدول‌ها از information_schema خوانده می‌شود تا به نام‌های ثابت وابسته نباشد؛
       // جدول داخلی drizzle هم از شمارش کنار گذاشته می‌شود.
       const tables = await conn.query(
         `SELECT table_name AS name FROM information_schema.tables
          WHERE table_schema = $1 AND table_type = 'BASE TABLE' AND table_name NOT LIKE '\\_\\_drizzle%'
          ORDER BY table_name`,
-        ["public"],
+        ["public"]
       );
       if (tables.rows.length === 0) {
         fail("هیچ جدولی در دیتابیس آزمایشی پیدا نشد؛ بازیابی کامل نشده است.");
       }
       let total = 0;
       for (const row of tables.rows) {
-        const count = await conn.query(`SELECT COUNT(*)::int AS n FROM ${quoteIdent(row.name)}`);
+        const count = await conn.query(
+          `SELECT COUNT(*)::int AS n FROM ${quoteIdent(row.name)}`
+        );
         total += count.rows[0].n;
         console.log(`[OK] جدول ${row.name}: ${count.rows[0].n} ردیف`);
       }
@@ -159,22 +173,24 @@ async function main() {
         );
       }
     });
-    console.log("[OK] تمرین بازیابی موفق بود: جدول‌ها و داده‌ها از بکاپ برگشته‌اند.");
+    console.log(
+      "[OK] تمرین بازیابی موفق بود: جدول‌ها و داده‌ها از بکاپ برگشته‌اند."
+    );
     return;
   }
 
-  await withConnection(base, async (conn) => {
+  await withConnection(base, async conn => {
     // اتصال‌های باز بازیابی را می‌بندیم تا DROP گیر نکند.
     await conn.query(
       "SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname = $1 AND pid <> pg_backend_pid()",
-      [SCRATCH_DB],
+      [SCRATCH_DB]
     );
     await conn.query(`DROP DATABASE IF EXISTS ${quoteIdent(SCRATCH_DB)}`);
   });
   console.log(`[OK] دیتابیس آزمایشی حذف شد: ${SCRATCH_DB}`);
 }
 
-main().catch((error) => {
+main().catch(error => {
   if (error instanceof CliError) {
     console.error(error.message);
   } else {
@@ -190,7 +206,10 @@ main().catch((error) => {
         "از این ماشین به دیتابیس دسترسی شبکه یا احراز هویت برقرار نشد.\n" +
           "این پیام را برای من بفرست."
       );
-    } else if (code === "42501" || /permission denied/i.test(error?.message ?? "")) {
+    } else if (
+      code === "42501" ||
+      /permission denied/i.test(error?.message ?? "")
+    ) {
       console.error(
         "کاربر دیتابیس اجازهٔ ساخت/حذف دیتابیس آزمایشی را ندارد.\n" +
           "در این حالت تمرین بازیابی باید جای دیگری انجام شود؛ این پیام را برای من بفرست."
