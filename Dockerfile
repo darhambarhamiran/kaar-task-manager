@@ -9,6 +9,6 @@ RUN pnpm build
 ENV NODE_ENV=production
 ENV PORT=3000
 EXPOSE 3000
-# The app is stateless (all state lives in MySQL), so it runs unprivileged.
+# The app is stateless (all state lives in PostgreSQL/Neon), so it runs unprivileged.
 USER node
 CMD ["node", "dist/index.js"]
