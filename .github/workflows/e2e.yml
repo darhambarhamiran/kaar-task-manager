@@ -1,0 +1,101 @@
+name: تست انتها-به-انتها (E2E)
+
+# چرخهٔ کامل کاربر روی هر تغییر: production build → مهاجرت‌ها → بوت سرور →
+# ثبت‌نام → ورود → رد گذرواژهٔ غلط → ساخت کار از مسیر محافظت‌شدهٔ tRPC →
+# راستی‌آزمایی ردیف‌ها در دیتابیس → پاکسازی.
+#
+# قانون دادهٔ آزمونی: اجرا روی کانتینر Postgres ایزوله و از صفر ساخته می‌شود؛
+# دیتابیس واقعی Neon هرگز در تست دست‌نخورده می‌ماند.
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: e2e-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  e2e:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: kaar_e2e
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+
+    env:
+      DATABASE_URL: postgresql://postgres:postgres@localhost:5432/kaar_e2e
+      E2E_BASE_URL: http://127.0.0.1:3210
+      PORT: "3210"
+      NODE_ENV: production
+      MANUS_JWT_SECRET: e2e-test-signing-secret-not-production
+
+    steps:
+      - name: دریافت کد
+        uses: actions/checkout@v4
+
+      - name: نصب pnpm
+        uses: pnpm/action-setup@v4
+
+      - name: نصب Node 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: نصب وابستگی‌ها
+        run: pnpm install --frozen-lockfile
+
+      - name: ساخت production
+        run: pnpm build
+
+      - name: اعمال مهاجرت‌ها روی دیتابیس آزمونی
+        run: pnpm db:migrate
+
+      - name: بوت سرور production
+        run: |
+          set -euo pipefail
+          node dist/index.js > server.log 2>&1 &
+          SERVER_PID=$!
+          echo "SERVER_PID=$SERVER_PID" >> "$GITHUB_ENV"
+          for i in $(seq 1 30); do
+            if curl -fsS "$E2E_BASE_URL/api/health" >/dev/null 2>&1; then
+              echo "سرور بالا آمد."
+              exit 0
+            fi
+            if [ "$i" = 30 ]; then
+              echo "سرور بالا نیامد؛ لاگ:"
+              cat server.log
+              exit 1
+            fi
+            sleep 1
+          done
+
+      - name: چرخهٔ کامل — ثبت‌نام، ورود، رد گذرواژهٔ غلط، ساخت کار، راستی‌آزمایی، پاکسازی
+        run: pnpm e2e
+
+      - name: نمایش لاگ سرور هنگام شکست
+        if: failure()
+        run: cat server.log
+
+      - name: خاموش کردن سرور
+        if: always()
+        run: kill "$SERVER_PID" 2>/dev/null || true
