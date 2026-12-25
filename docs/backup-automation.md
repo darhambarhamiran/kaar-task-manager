@@ -9,7 +9,7 @@ Workflow با نام «بکاپ هفتگی دیتابیس و تمرین بازی
 
 | گام | کار | ابزار |
 | --- | --- | --- |
-| ۱ | بکاپ کامل دیتابیس با `mysqldump --single-transaction` و فشرده‌سازی gzip | `scripts/db-backup.mjs` |
+| ۱ | بکاپ کامل دیتابیس با `pg_dump` (snapshot سازگار MVCC) و فشرده‌سازی gzip | `scripts/db-backup.mjs` |
 | ۲ | ساخت دیتابیس آزمایشی `kaar_restore_test` | `scripts/db-drill-support.mjs create` |
 | ۳ | بازگرداندن بکاپ به دیتابیس آزمایشی | `scripts/db-restore.mjs ... --yes` |
 | ۴ | شمارش جدول‌ها و ردیف‌های بازگشته | `scripts/db-drill-support.mjs count` |
@@ -23,7 +23,7 @@ Workflow با نام «بکاپ هفتگی دیتابیس و تمرین بازی
 در مخزن: **Settings ← Secrets and variables ← Actions ← New repository secret**
 
 - نام: `DATABASE_URL`
-- مقدار: همان رشتهٔ اتصال mysql که برنامه با آن وصل می‌شود (مثل `mysql://user:pass@host:3306/dbname`)
+- مقدار: رشتهٔ اتصال PostgreSQL دیتابیس Neon که برنامه با آن وصل می‌شود (مثل `postgresql://user:pass@ep-xxx.aws.neon.tech/neondb?sslmode=require`)
 
 مقدار Secret در هیچ مرحله‌ای چاپ نمی‌شود. تا این Secret تنظیم نشده باشد، اجرا با هشدار واضح رد می‌شود و به issue گزارشی ارسال نمی‌شود.
 
