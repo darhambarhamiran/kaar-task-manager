@@ -36,11 +36,12 @@ pnpm dev               # سرور توسعه روی پورت 3000
 pnpm dev       # سرور توسعه، پیش‌فرض پورت 3000
 pnpm check     # بررسی TypeScript
 pnpm test      # تست‌های واحد و تست‌های سازنده
+pnpm e2e       # تست انتها-به-انتها روی دادهٔ آزمونی (سرور باید در حال اجرا باشد)
 pnpm build     # ساخت فرانت‌اند و سرور
 pnpm start     # اجرای ساخت production
 ```
 
-برای تغییر schema، ابتدا migration بساز و بازبینی کن (`pnpm exec drizzle-kit generate`). سپس مهاجرت‌ها را روی یک دیتابیس آزمایشی امتحان کن و در پایان `pnpm db:migrate` (یا workflow «اعمال مهاجرت‌های دیتابیس» در گیت‌هاب) آن‌ها را روی دیتابیس Neon اعمال می‌کند. بکاپ هفتگی و تمرین بازیابی به‌طور خودکار اجرا می‌شود (`.github/workflows/backup.yml` و `docs/backup-automation.md`).
+برای تغییر schema، ابتدا migration بساز و بازبینی کن (`pnpm exec drizzle-kit generate`). سپس مهاجرت‌ها را روی یک دیتابیس آزمایشی امتحان کن و در پایان `pnpm db:migrate` (یا workflow «اعمال مهاجرت‌های دیتابیس» در گیت‌هاب) آن‌ها را روی دیتابیس Neon اعمال می‌کند. بکاپ هفتگی و تمرین بازیابی به‌طور خودکار اجرا می‌شود (`.github/workflows/backup.yml` و `docs/backup-automation.md`). تست انتها-به-انتها روی هر PR و push با کانتینر Postgres ایزوله اجرا می‌شود (`.github/workflows/e2e.yml` و `docs/e2e.md`).
 
 ## امنیت و محدودیت‌های شناخته‌شده
 
