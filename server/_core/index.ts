@@ -30,7 +30,10 @@ async function startServer() {
   });
   app.get("/api/health", (_req, res) => res.json({ status: "ok" }));
   app.get("/api/platform/config.js", (_req, res) => {
-    res.set("Cache-Control", "no-store").type("application/javascript").send(publicPlatformScript());
+    res
+      .set("Cache-Control", "no-store")
+      .type("application/javascript")
+      .send(publicPlatformScript());
   });
   registerOAuthRoutes(app);
   // Standalone email sign-in — additive; the platform OAuth flow is untouched.
@@ -45,8 +48,11 @@ async function startServer() {
         // Expected failures carry their own code. Raw messages can embed SQL
         // params or upstream bodies, so only the stack of unexpected errors
         // (no message, no input) is written to the log.
-        const detail = error.code === "INTERNAL_SERVER_ERROR" ? error.stack : undefined;
-        console.error(`[tRPC] ${path ?? "unknown"} ${error.code}${detail ? `\n${detail}` : ""}`);
+        const detail =
+          error.code === "INTERNAL_SERVER_ERROR" ? error.stack : undefined;
+        console.error(
+          `[tRPC] ${path ?? "unknown"} ${error.code}${detail ? `\n${detail}` : ""}`
+        );
       },
     })
   );
@@ -58,9 +64,15 @@ async function startServer() {
   }
 
   const port = Number(process.env.PORT || "3000");
-  if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error("Invalid PORT");
-  server.on("error", error => { console.error("Server failed:", error.message); process.exit(1); });
-  server.listen(port, "0.0.0.0", () => console.log(`Server listening on port ${port}`));
+  if (!Number.isInteger(port) || port < 1 || port > 65535)
+    throw new Error("Invalid PORT");
+  server.on("error", error => {
+    console.error("Server failed:", error.message);
+    process.exit(1);
+  });
+  server.listen(port, "0.0.0.0", () =>
+    console.log(`Server listening on port ${port}`)
+  );
 
   // Graceful shutdown: stop accepting new requests, drain in-flight ones,
   // then close the database pool so a restart leaves no half-open sockets.
@@ -84,4 +96,7 @@ async function startServer() {
   process.on("SIGINT", () => shutdown("SIGINT"));
 }
 
-startServer().catch(error => { console.error(error); process.exit(1); });
+startServer().catch(error => {
+  console.error(error);
+  process.exit(1);
+});

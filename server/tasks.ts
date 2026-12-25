@@ -54,7 +54,7 @@ export async function createTaskForUser(userId: number, fields: TaskFields) {
 export async function updateTaskForUser(
   userId: number,
   taskId: number,
-  fields: TaskFields,
+  fields: TaskFields
 ): Promise<void> {
   const db = await requireDb();
   const result = await db
@@ -68,7 +68,7 @@ export async function updateTaskForUser(
 
 export async function deleteTaskForUser(
   userId: number,
-  taskId: number,
+  taskId: number
 ): Promise<void> {
   const db = await requireDb();
   const result = await db

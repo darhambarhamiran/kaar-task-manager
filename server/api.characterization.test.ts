@@ -27,11 +27,17 @@ function makeFakeDb(initialCanned: Canned) {
     sql: "",
     params: [],
   };
-  const record = vi.fn(async (opts: string | { text?: string; sql?: string; values?: unknown[] }, params?: unknown[]) => {
-    state.sql = typeof opts === "string" ? opts : (opts?.text ?? opts?.sql ?? "");
-    state.params = params ?? opts?.values ?? [];
-    return { rows: [], rowCount: 0, ...state.canned };
-  });
+  const record = vi.fn(
+    async (
+      opts: string | { text?: string; sql?: string; values?: unknown[] },
+      params?: unknown[]
+    ) => {
+      state.sql =
+        typeof opts === "string" ? opts : (opts?.text ?? opts?.sql ?? "");
+      state.params = params ?? opts?.values ?? [];
+      return { rows: [], rowCount: 0, ...state.canned };
+    }
+  );
   const pool = { query: record } as unknown as Pool;
   return { db: drizzle(pool), state };
 }
@@ -72,10 +78,26 @@ beforeEach(() => {
 
 describe("signed-out access is rejected before any task operation", () => {
   it.each([
-    ["list", (caller: ReturnType<typeof appRouter.createCaller>) => caller.tasks.list()],
-    ["create", (caller: ReturnType<typeof appRouter.createCaller>) => caller.tasks.create(validTask)],
-    ["update", (caller: ReturnType<typeof appRouter.createCaller>) => caller.tasks.update(validUpdate)],
-    ["delete", (caller: ReturnType<typeof appRouter.createCaller>) => caller.tasks.delete({ id: 5 })],
+    [
+      "list",
+      (caller: ReturnType<typeof appRouter.createCaller>) =>
+        caller.tasks.list(),
+    ],
+    [
+      "create",
+      (caller: ReturnType<typeof appRouter.createCaller>) =>
+        caller.tasks.create(validTask),
+    ],
+    [
+      "update",
+      (caller: ReturnType<typeof appRouter.createCaller>) =>
+        caller.tasks.update(validUpdate),
+    ],
+    [
+      "delete",
+      (caller: ReturnType<typeof appRouter.createCaller>) =>
+        caller.tasks.delete({ id: 5 }),
+    ],
   ])("blocks %s with UNAUTHORIZED", async (_name, call) => {
     const caller = appRouter.createCaller(contextFor(null));
     // Today's message is the platform's English constant; changing it to
@@ -126,8 +148,12 @@ describe("signed-in task calls through the API", () => {
     mockedGetDb.mockResolvedValue(db);
 
     const caller = appRouter.createCaller(contextFor(signedInUser));
-    await expect(caller.tasks.update(validUpdate)).resolves.toEqual({ success: true });
-    await expect(caller.tasks.delete({ id: 5 })).resolves.toEqual({ success: true });
+    await expect(caller.tasks.update(validUpdate)).resolves.toEqual({
+      success: true,
+    });
+    await expect(caller.tasks.delete({ id: 5 })).resolves.toEqual({
+      success: true,
+    });
   });
 
   it("surfaces the Persian storage message when the database is unavailable", async () => {
@@ -150,14 +176,18 @@ describe("invalid input is rejected by the API layer", () => {
 
   it("rejects a create with an empty title", async () => {
     const caller = appRouter.createCaller(contextFor(signedInUser));
-    await expect(caller.tasks.create({ ...validTask, title: "   " })).rejects.toMatchObject({
+    await expect(
+      caller.tasks.create({ ...validTask, title: "   " })
+    ).rejects.toMatchObject({
       code: "BAD_REQUEST",
     });
   });
 
   it("rejects an update with a non-positive id", async () => {
     const caller = appRouter.createCaller(contextFor(signedInUser));
-    await expect(caller.tasks.update({ ...validUpdate, id: 0 })).rejects.toMatchObject({
+    await expect(
+      caller.tasks.update({ ...validUpdate, id: 0 })
+    ).rejects.toMatchObject({
       code: "BAD_REQUEST",
     });
   });
@@ -172,7 +202,7 @@ describe("invalid input is rejected by the API layer", () => {
   it("rejects an unsupported status value", async () => {
     const caller = appRouter.createCaller(contextFor(signedInUser));
     await expect(
-      caller.tasks.create({ ...validTask, status: "blocked" as never }),
+      caller.tasks.create({ ...validTask, status: "blocked" as never })
     ).rejects.toMatchObject({ code: "BAD_REQUEST" });
   });
 });

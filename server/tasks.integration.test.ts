@@ -27,11 +27,20 @@ suite("task ownership integration (isolated database only)", () => {
   let other: User;
 
   beforeAll(async () => {
-    await upsertUser({ openId: ownerOpenId, name: "Test Owner", loginMethod: "test" });
-    await upsertUser({ openId: otherOpenId, name: "Other User", loginMethod: "test" });
+    await upsertUser({
+      openId: ownerOpenId,
+      name: "Test Owner",
+      loginMethod: "test",
+    });
+    await upsertUser({
+      openId: otherOpenId,
+      name: "Other User",
+      loginMethod: "test",
+    });
     const ownerRecord = await getUserByOpenId(ownerOpenId);
     const otherRecord = await getUserByOpenId(otherOpenId);
-    if (!ownerRecord || !otherRecord) throw new Error("Isolated test users were not created");
+    if (!ownerRecord || !otherRecord)
+      throw new Error("Isolated test users were not created");
     owner = ownerRecord;
     other = otherRecord;
   });
@@ -66,9 +75,10 @@ suite("task ownership integration (isolated database only)", () => {
       priority: "low",
       status: "in_progress",
     });
-    expect((await ownerCaller.tasks.list()).find(item => item.id === created.id)?.status).toBe(
-      "in_progress",
-    );
+    expect(
+      (await ownerCaller.tasks.list()).find(item => item.id === created.id)
+        ?.status
+    ).toBe("in_progress");
 
     const otherList = await otherCaller.tasks.list();
     expect(otherList.some(item => item.id === created.id)).toBe(false);
@@ -81,15 +91,18 @@ suite("task ownership integration (isolated database only)", () => {
         dueDate: null,
         priority: "high",
         status: "done",
-      }),
+      })
     ).rejects.toMatchObject({ code: "NOT_FOUND" });
 
-    await expect(otherCaller.tasks.delete({ id: created.id })).rejects.toMatchObject({
+    await expect(
+      otherCaller.tasks.delete({ id: created.id })
+    ).rejects.toMatchObject({
       code: "NOT_FOUND",
     });
-    expect((await ownerCaller.tasks.list()).find(item => item.id === created.id)?.title).toBe(
-      "Private task revised",
-    );
+    expect(
+      (await ownerCaller.tasks.list()).find(item => item.id === created.id)
+        ?.title
+    ).toBe("Private task revised");
 
     await ownerCaller.tasks.delete({ id: created.id });
   });

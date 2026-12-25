@@ -36,7 +36,10 @@ export function hashPassword(password: string): string {
   return `scrypt:${SCRYPT_N}:${SCRYPT_R}:${SCRYPT_P}:${salt}:${hash}`;
 }
 
-export function verifyPassword(password: string, stored: string | null | undefined): boolean {
+export function verifyPassword(
+  password: string,
+  stored: string | null | undefined
+): boolean {
   if (typeof stored !== "string") return false;
   const parts = stored.split(":");
   if (parts.length !== 6 || parts[0] !== "scrypt") return false;
@@ -44,7 +47,8 @@ export function verifyPassword(password: string, stored: string | null | undefin
   const n = Number(nRaw);
   const r = Number(rRaw);
   const p = Number(pRaw);
-  if (!Number.isInteger(n) || !Number.isInteger(r) || !Number.isInteger(p)) return false;
+  if (!Number.isInteger(n) || !Number.isInteger(r) || !Number.isInteger(p))
+    return false;
   if (!/^[0-9a-f]{32}$/.test(salt)) return false;
   const expected = Buffer.from(expectedHex, "hex");
   if (expected.length === 0) return false;
@@ -63,7 +67,10 @@ const emailShape = z
   .trim()
   .min(3, "ایمیل را وارد کنید.")
   .max(320)
-  .refine(value => /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(value), "ایمیل معتبر نیست.");
+  .refine(
+    value => /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(value),
+    "ایمیل معتبر نیست."
+  );
 const passwordShape = z
   .string()
   .min(8, "گذرواژه باید دست‌کم ۸ نویسه باشد.")
@@ -107,14 +114,19 @@ function prune(now: number) {
 
 // Records one attempt under `key` (sliding window).
 function record(key: string, now: number): void {
-  const recent = (attempts.get(key) ?? []).filter(time => now - time < WINDOW_MS);
+  const recent = (attempts.get(key) ?? []).filter(
+    time => now - time < WINDOW_MS
+  );
   recent.push(now);
   attempts.set(key, recent);
 }
 
 // True when the recorded attempts already hit `limit` (nothing is recorded).
 function exceeded(key: string, now: number, limit: number): boolean {
-  return (attempts.get(key) ?? []).filter(time => now - time < WINDOW_MS).length >= limit;
+  return (
+    (attempts.get(key) ?? []).filter(time => now - time < WINDOW_MS).length >=
+    limit
+  );
 }
 
 export function resetLoginRateLimits(): void {
@@ -125,13 +137,16 @@ export function resetLoginRateLimits(): void {
 
 function clientKey(req: Request, scope: string): string {
   const forwarded = req.headers["x-forwarded-for"];
-  const first = typeof forwarded === "string" ? forwarded.split(",")[0].trim() : undefined;
+  const first =
+    typeof forwarded === "string" ? forwarded.split(",")[0].trim() : undefined;
   const ip = first || req.ip || "unknown";
   return `${scope}:${ip}`;
 }
 
 function tooManyAttempts(res: Response): void {
-  res.status(429).json({ error: "تلاش‌ها زیاد بوده؛ کمی بعد دوباره امتحان کن." });
+  res
+    .status(429)
+    .json({ error: "تلاش‌ها زیاد بوده؛ کمی بعد دوباره امتحان کن." });
 }
 
 function firstIssue(error: z.ZodError): string {
@@ -180,17 +195,24 @@ export function registerLocalAuthRoutes(app: Express): void {
       return;
     }
     if (!created) {
-      res.status(409).json({ error: "این ایمیل قبلاً حساب شده است؛ وارد شو یا ایمیل دیگری بگذار." });
+      res.status(409).json({
+        error: "این ایمیل قبلاً حساب شده است؛ وارد شو یا ایمیل دیگری بگذار.",
+      });
       return;
     }
 
     try {
       // Same session cookie and one-year TTL the OAuth flow issues.
       const token = await sdk.createSessionToken(openId, { name: name ?? "" });
-      res.cookie(COOKIE_NAME, token, { ...getSessionCookieOptions(req), maxAge: ONE_YEAR_MS });
+      res.cookie(COOKIE_NAME, token, {
+        ...getSessionCookieOptions(req),
+        maxAge: ONE_YEAR_MS,
+      });
       res.status(201).json({ ok: true, email, name });
     } catch (error) {
-      console.error(`[Auth] Session issuance failed (${classifyAuthError(error)})`);
+      console.error(
+        `[Auth] Session issuance failed (${classifyAuthError(error)})`
+      );
       res.status(500).json({ error: "ورود انجام نشد. دوباره تلاش کن." });
     }
   });
@@ -229,7 +251,10 @@ export function registerLocalAuthRoutes(app: Express): void {
       return;
     }
 
-    if (!user?.passwordHash || !verifyPassword(parsed.data.password, user.passwordHash)) {
+    if (
+      !user?.passwordHash ||
+      !verifyPassword(parsed.data.password, user.passwordHash)
+    ) {
       // Same message for unknown address and wrong password: never reveal
       // which one failed. The failure counts against the address only.
       record(emailKey, now);
@@ -238,11 +263,18 @@ export function registerLocalAuthRoutes(app: Express): void {
     }
 
     try {
-      const token = await sdk.createSessionToken(user.openId, { name: user.name ?? "" });
-      res.cookie(COOKIE_NAME, token, { ...getSessionCookieOptions(req), maxAge: ONE_YEAR_MS });
+      const token = await sdk.createSessionToken(user.openId, {
+        name: user.name ?? "",
+      });
+      res.cookie(COOKIE_NAME, token, {
+        ...getSessionCookieOptions(req),
+        maxAge: ONE_YEAR_MS,
+      });
       res.status(200).json({ ok: true, email, name: user.name });
     } catch (error) {
-      console.error(`[Auth] Session issuance failed (${classifyAuthError(error)})`);
+      console.error(
+        `[Auth] Session issuance failed (${classifyAuthError(error)})`
+      );
       res.status(500).json({ error: "ورود انجام نشد. دوباره تلاش کن." });
     }
   });

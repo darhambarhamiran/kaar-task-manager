@@ -7,13 +7,13 @@
 
 Workflow با نام «بکاپ هفتگی دیتابیس و تمرین بازیابی» در مسیر `.github/workflows/backup.yml`:
 
-| گام | کار | ابزار |
-| --- | --- | --- |
-| ۱ | بکاپ کامل دیتابیس با `pg_dump` (snapshot سازگار MVCC) و فشرده‌سازی gzip | `scripts/db-backup.mjs` |
-| ۲ | ساخت دیتابیس آزمایشی `kaar_restore_test` | `scripts/db-drill-support.mjs create` |
-| ۳ | بازگرداندن بکاپ به دیتابیس آزمایشی | `scripts/db-restore.mjs ... --yes` |
-| ۴ | شمارش جدول‌ها و ردیف‌های بازگشته | `scripts/db-drill-support.mjs count` |
-| ۵ | حذف دیتابیس آزمایشی (حتی اگر گام‌های قبل خطا داده باشند) | `scripts/db-drill-support.mjs drop` |
+| گام | کار                                                                     | ابزار                                 |
+| --- | ----------------------------------------------------------------------- | ------------------------------------- |
+| ۱   | بکاپ کامل دیتابیس با `pg_dump` (snapshot سازگار MVCC) و فشرده‌سازی gzip | `scripts/db-backup.mjs`               |
+| ۲   | ساخت دیتابیس آزمایشی `kaar_restore_test`                                | `scripts/db-drill-support.mjs create` |
+| ۳   | بازگرداندن بکاپ به دیتابیس آزمایشی                                      | `scripts/db-restore.mjs ... --yes`    |
+| ۴   | شمارش جدول‌ها و ردیف‌های بازگشته                                        | `scripts/db-drill-support.mjs count`  |
+| ۵   | حذف دیتابیس آزمایشی (حتی اگر گام‌های قبل خطا داده باشند)                | `scripts/db-drill-support.mjs drop`   |
 
 - زمان‌بندی: بامداد یکشنبه، ساعت ۰۴:۰۰ به وقت تهران (۰۰:۳۰ UTC). اجرای دستی هم از تب Actions ممکن است.
 - به دیتابیس اصلی **هیچ چیزی نوشته نمی‌شود**؛ تمرین بازیابی فقط روی `kaar_restore_test` است و در پایان حذف می‌شود.

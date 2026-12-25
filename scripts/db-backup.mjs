@@ -81,16 +81,22 @@ function parseConnection(uri) {
     // شکل یونیکس‌ساکت (postgresql:///db?host=/path) در WHATWG URL درست پارس نمی‌شود؛
     // host مصنوعی می‌گذاریم — پارامتر host کوئری در پایین‌تر بردارنده می‌شود.
     try {
-      parsed = new URL(uri.replace(/^(postgres(ql)?:\/\/)([^@/]*@)?\//, "$1$3localhost/"));
+      parsed = new URL(
+        uri.replace(/^(postgres(ql)?:\/\/)([^@/]*@)?\//, "$1$3localhost/")
+      );
     } catch {
-      fail("شکل DATABASE_URL درست نیست؛ باید چیزی مثل postgres://user:pass@host:5432/dbname باشد.");
+      fail(
+        "شکل DATABASE_URL درست نیست؛ باید چیزی مثل postgres://user:pass@host:5432/dbname باشد."
+      );
     }
   }
   const scheme = parsed.protocol.replace(":", "").toLowerCase();
   if (scheme !== "postgres" && scheme !== "postgresql") {
     fail(`DATABASE_URL باید از نوع postgres باشد؛ الان «${scheme}» است.`);
   }
-  const database = decodeURIComponent(parsed.pathname.replace(/^\/+/, "")).split("?")[0];
+  const database = decodeURIComponent(
+    parsed.pathname.replace(/^\/+/, "")
+  ).split("?")[0];
   if (!database) {
     fail("نام دیتابیس در انتهای DATABASE_URL پیدا نشد (بخش بعد از آخرین /).");
   }
@@ -121,7 +127,7 @@ function childEnvFor(connection) {
 
 function timestamp() {
   const now = new Date();
-  const pad = (value) => String(value).padStart(2, "0");
+  const pad = value => String(value).padStart(2, "0");
   return (
     `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}` +
     `-${pad(now.getHours())}${pad(now.getMinutes())}${pad(now.getSeconds())}`
@@ -133,10 +139,15 @@ async function main() {
   const connection = parseConnection(await loadDatabaseUrl());
   const childEnv = childEnvFor(connection);
 
-  console.log(`دیتابیس: ${connection.database} روی ${connection.host}:${connection.port}`);
+  console.log(
+    `دیتابیس: ${connection.database} روی ${connection.host}:${connection.port}`
+  );
   await mkdir(BACKUP_DIR, { recursive: true });
   const safeName = connection.database.replace(/[^a-zA-Z0-9_-]+/g, "-");
-  const outFile = path.join(BACKUP_DIR, `backup-${safeName}-${timestamp()}.sql.gz`);
+  const outFile = path.join(
+    BACKUP_DIR,
+    `backup-${safeName}-${timestamp()}.sql.gz`
+  );
 
   // pg_dump همیشه یک تصویر سازگار (MVCC snapshot) می‌گیرد؛ بدون قفل مانع‌ساز.
   // --clean --if-exists: بازیابی، محتوای مقصد را کامل با بکاپ جایگزین می‌کند
@@ -151,17 +162,17 @@ async function main() {
       "--if-exists",
       "--encoding=UTF8",
     ],
-    { stdio: ["ignore", "pipe", "inherit"], env: childEnv },
+    { stdio: ["ignore", "pipe", "inherit"], env: childEnv }
   );
 
   const out = createWriteStream(outFile, { mode: 0o600 });
   let outError = null;
   let resolveFinished;
-  const finished = new Promise((resolve) => {
+  const finished = new Promise(resolve => {
     resolveFinished = resolve;
   });
   out.on("finish", resolveFinished);
-  out.on("error", (error) => {
+  out.on("error", error => {
     outError = error;
     resolveFinished();
   });
@@ -169,7 +180,7 @@ async function main() {
   dump.stdout.pipe(createGzip({ level: 9 })).pipe(out);
 
   let spawnError = null;
-  dump.on("error", (error) => {
+  dump.on("error", error => {
     spawnError = error;
   });
 
@@ -218,7 +229,9 @@ async function main() {
 
   // نگهداشت: از قدیمی‌ترین نسخه‌ها حذف می‌شود تا تعداد نسخه‌ها از حد نگه‌داشت نگذرد.
   const files = (await readdir(BACKUP_DIR))
-    .filter((name) => name.startsWith(`backup-${safeName}-`) && name.endsWith(".sql.gz"))
+    .filter(
+      name => name.startsWith(`backup-${safeName}-`) && name.endsWith(".sql.gz")
+    )
     .sort()
     .reverse();
   let removed = 0;
@@ -230,13 +243,15 @@ async function main() {
   console.log(
     `[OK] بکاپ ساخته شد: ${path.relative(ROOT, outFile)} (${(size / 1024 / 1024).toFixed(2)} MB)`
   );
-  console.log(`[OK] نسخه‌های نگه‌داشته‌شده: ${Math.min(files.length, keep)} | حذف‌شده: ${removed}`);
+  console.log(
+    `[OK] نسخه‌های نگه‌داشته‌شده: ${Math.min(files.length, keep)} | حذف‌شده: ${removed}`
+  );
   console.log(
     "یادت باشد: یک نسخهٔ دوم از بکاپ را هر چند وقت یک‌بار روی جای دیگری (هارد خارجی یا ابر شخصی) کپی کن."
   );
 }
 
-main().catch((error) => {
+main().catch(error => {
   if (error instanceof CliError) {
     console.error(error.message);
   } else {

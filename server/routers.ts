@@ -27,18 +27,24 @@ export const appRouter = router({
   }),
   tasks: router({
     list: protectedProcedure.query(({ ctx }) => listTasksForUser(ctx.user.id)),
-    create: protectedProcedure.input(createTaskSchema).mutation(async ({ ctx, input }) => {
-      return createTaskForUser(ctx.user.id, input);
-    }),
-    update: protectedProcedure.input(updateTaskSchema).mutation(async ({ ctx, input }) => {
-      const { id, ...fields } = input;
-      await updateTaskForUser(ctx.user.id, id, fields);
-      return { success: true } as const;
-    }),
-    delete: protectedProcedure.input(deleteTaskSchema).mutation(async ({ ctx, input }) => {
-      await deleteTaskForUser(ctx.user.id, input.id);
-      return { success: true } as const;
-    }),
+    create: protectedProcedure
+      .input(createTaskSchema)
+      .mutation(async ({ ctx, input }) => {
+        return createTaskForUser(ctx.user.id, input);
+      }),
+    update: protectedProcedure
+      .input(updateTaskSchema)
+      .mutation(async ({ ctx, input }) => {
+        const { id, ...fields } = input;
+        await updateTaskForUser(ctx.user.id, id, fields);
+        return { success: true } as const;
+      }),
+    delete: protectedProcedure
+      .input(deleteTaskSchema)
+      .mutation(async ({ ctx, input }) => {
+        await deleteTaskForUser(ctx.user.id, input.id);
+        return { success: true } as const;
+      }),
   }),
 });
 
