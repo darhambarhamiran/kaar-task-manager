@@ -2,6 +2,12 @@
 
 این فایل تغییرهای معنادار Kaar را ثبت می‌کند.
 
+## [بازبینی سیزدهم] — 2026-12-25
+
+### حذف شد
+
+- **۴۸ کامپوننت بی‌استفادهٔ رابط کاربری** از `client/src/components/ui/` (از ۵۳ کامپوننت، فقط button و card و dialog و sonner و tooltip واقعاً استفاده می‌شدند) و ۳۶ وابستگی بی‌مصرف (همهٔ @radix-ui بلااستفاده، recharts، framer-motion، embla، cmdk، vaul، date-fns، react-day-picker، react-hook-form، @hookform/resolvers، input-otp، react-is، react-resizable-panels، tailwindcss-animate). قفل lockfile به‌روز شد. سطح حمله و حجم نصب بدون هیچ تغییر رفتاری کوچک‌تر شد. (بستن قلم P1-4 بخش کلاینت از Backlog.)
+
 ## [بازبینی دوازدهم] — 2026-12-25
 
 ### حذف شد
