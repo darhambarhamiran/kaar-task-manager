@@ -268,3 +268,14 @@ h1 em { color: var(--brick); font-style: normal; }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { scroll-behavior: auto !important; animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; }
 }
+
+/* ورود مستقل با ایمیل در صفحهٔ ورود */
+.local-auth { max-width: min(385px, 100%); }
+.local-divider { display: flex; align-items: center; gap: 10px; margin: 23px 0 13px; color: #95887e; font-size: 11.5px; }
+.local-divider::before, .local-divider::after { content: ""; flex: 1; height: 1px; background: #eadbca; }
+.local-auth-form { display: grid; gap: 7px; }
+.local-auth-form .field-label { margin-top: 9px; }
+.local-auth-form .form-control { min-height: 42px; }
+.local-auth-submit { margin-top: 14px; min-height: 46px; }
+.local-auth-form .text-button { justify-self: center; margin-top: 3px; }
+.local-auth-form .login-error { margin-top: 8px; }

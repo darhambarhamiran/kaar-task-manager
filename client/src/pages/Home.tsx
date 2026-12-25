@@ -102,7 +102,117 @@ function LoadingPage() {
   );
 }
 
+function LocalAuthForm() {
+  const [mode, setMode] = useState<"login" | "register">("login");
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
+  const [name, setName] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (busy) return;
+    setBusy(true);
+    setError(null);
+    try {
+      const endpoint = mode === "register" ? "/api/auth/register" : "/api/auth/login";
+      const body =
+        mode === "register"
+          ? { email, password, name: name.trim() || undefined }
+          : { email, password };
+      const response = await fetch(endpoint, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body),
+      });
+      const data = (await response.json().catch(() => ({}))) as { error?: string };
+      if (!response.ok) {
+        setError(typeof data.error === "string" ? data.error : "انجام نشد. دوباره تلاش کن.");
+        return;
+      }
+      // Session cookie is set; a full reload rebuilds the app around it.
+      window.location.href = "/";
+    } catch {
+      setError("ارتباط با سرور برقرار نشد.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <form className="local-auth-form" onSubmit={submit}>
+      {mode === "register" && (
+        <>
+          <label className="field-label" htmlFor="local-name">نام <small>اختیاری</small></label>
+          <input
+            id="local-name"
+            className="form-control"
+            autoComplete="name"
+            maxLength={100}
+            value={name}
+            onChange={event => setName(event.target.value)}
+            placeholder="مثلاً: رویا"
+          />
+        </>
+      )}
+      <label className="field-label" htmlFor="local-email">ایمیل</label>
+      <input
+        id="local-email"
+        className="form-control"
+        type="email"
+        dir="ltr"
+        required
+        autoComplete="email"
+        maxLength={320}
+        value={email}
+        onChange={event => setEmail(event.target.value)}
+        placeholder="you@example.com"
+      />
+      <label className="field-label" htmlFor="local-password">گذرواژه</label>
+      <input
+        id="local-password"
+        className="form-control"
+        type="password"
+        dir="ltr"
+        required
+        minLength={8}
+        maxLength={200}
+        autoComplete={mode === "register" ? "new-password" : "current-password"}
+        value={password}
+        onChange={event => setPassword(event.target.value)}
+        placeholder="دست‌کم ۸ نویسه"
+      />
+      {error && (
+        <div className="login-error" role="alert">
+          <CircleAlert size={16} />
+          <span>{error}</span>
+        </div>
+      )}
+      <button
+        type="submit"
+        className="primary-button local-auth-submit"
+        disabled={busy || !email.trim() || password.length < 8}
+      >
+        {busy ? <LoaderCircle className="spin" size={16} /> : <Check size={16} />}
+        <span>{mode === "register" ? "ساخت حساب و ورود" : "ورود"}</span>
+      </button>
+      <button
+        type="button"
+        className="text-button"
+        onClick={() => {
+          setMode(mode === "register" ? "login" : "register");
+          setError(null);
+        }}
+      >
+        {mode === "register" ? "حساب دارم؛ برگرد به ورود" : "حساب ندارم؛ ساخت حساب تازه"}
+      </button>
+    </form>
+  );
+}
+
 function LoginPage({ onRetry, authError }: { onRetry?: () => void; authError?: boolean }) {
+  const [manusHint, setManusHint] = useState(false);
   return (
     <main className="login-page" dir="rtl">
       <header className="site-header login-header">
@@ -124,12 +234,32 @@ function LoginPage({ onRetry, authError }: { onRetry?: () => void; authError?: b
               <button className="text-button" onClick={onRetry}>تلاش دوباره</button>
             </div>
           ) : (
-            <button className="primary-button login-button" onClick={() => startLogin("manus")}>
-              <span>ورود با حساب Manus</span>
-              <ChevronDown size={17} className="login-arrow" />
-            </button>
+            <>
+              <button
+                className="primary-button login-button"
+                onClick={() => {
+                  // startLogin throws when Manus login is not configured here
+                  // (standalone runs); the email form below always works.
+                  try {
+                    startLogin("manus");
+                  } catch {
+                    setManusHint(true);
+                  }
+                }}
+              >
+                <span>ورود با حساب Manus</span>
+                <ChevronDown size={17} className="login-arrow" />
+              </button>
+              {manusHint && (
+                <p className="login-footnote">ورود با Manus در این محیط تنظیم نشده است؛ با ایمیل و گذرواژه وارد شو.</p>
+              )}
+            </>
           )}
-          <p className="login-footnote">برای ورود از حساب Manus استفاده می‌شود؛ گذرواژه‌ای در Kaar ذخیره نمی‌شود.</p>
+          <div className="local-auth">
+            <div className="local-divider"><span>یا با ایمیل</span></div>
+            <LocalAuthForm />
+          </div>
+          <p className="login-footnote">با ورود ایمیلی، گذرواژه‌ات به‌شکل رمزنگاری‌شده ذخیره می‌شود و فقط برای همین ورود استفاده می‌شود.</p>
         </div>
         <div className="login-note" aria-hidden="true">
           <div className="note-tape" />
