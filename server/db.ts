@@ -1,15 +1,16 @@
 import { and, eq, isNull } from "drizzle-orm";
-import { drizzle } from "drizzle-orm/mysql2";
-import mysql from "mysql2/promise";
+import { drizzle } from "drizzle-orm/node-postgres";
+import pg from "pg";
 import { InsertUser, users } from "../drizzle/schema";
 import { ENV } from './_core/env';
 
-// The managed database closes a connection after about 340 seconds without
-// traffic, and TCP keep-alive does not prevent it. Keep this pool when changing
-// the file: it closes idle connections first, so a request after a quiet period
-// does not pick up a connection the server already dropped.
+// Neon closes an idle compute/socket after quiet periods. Keep this pool
+// configuration when changing the file: it closes idle connections first, so a
+// request after a quiet period does not pick up a connection the server
+// already dropped. connectionTimeoutMillis also covers Neon cold starts.
 const IDLE_TIMEOUT_MS = 240_000;
-const CONNECTION_LOST_CODES = new Set(["PROTOCOL_CONNECTION_LOST", "ECONNRESET", "EPIPE"]);
+const CONNECTION_TIMEOUT_MS = 30_000;
+const CONNECTION_LOST_CODES = new Set(["ECONNRESET", "EPIPE", "57P01", "57P03"]);
 
 function isConnectionLost(error: unknown): boolean {
   const code = (error as { code?: unknown } | null)?.code;
@@ -22,36 +23,35 @@ function isReadStatement(query: unknown): boolean {
 }
 
 function createDb(uri: string) {
-  const pool = mysql.createPool({
-    uri,
-    connectionLimit: 10,
-    // mysql2 closes idle connections only when maxIdle is below connectionLimit.
-    maxIdle: 5,
-    idleTimeout: IDLE_TIMEOUT_MS,
+  // sslmode comes from the Neon connection string itself; pg >= 8.11 applies it
+  // the same way libpq does (encrypt, no certificate pinning).
+  const pool = new pg.Pool({
+    connectionString: uri,
+    max: 10,
+    idleTimeoutMillis: IDLE_TIMEOUT_MS,
+    connectionTimeoutMillis: CONNECTION_TIMEOUT_MS,
   });
   _pool = pool;
 
   // Retry a read once on another connection when its connection was lost.
   // Writes are not retried: a lost connection cannot tell whether they applied.
-  for (const method of ["query", "execute"] as const) {
-    const run = pool[method].bind(pool) as (...args: unknown[]) => Promise<unknown>;
-    const runWithRetry = async (...args: unknown[]) => {
-      try {
-        return await run(...args);
-      } catch (error) {
-        if (!isReadStatement(args[0]) || !isConnectionLost(error)) throw error;
-        return run(...args);
-      }
-    };
-    Object.assign(pool, { [method]: runWithRetry });
-  }
+  const run = pool.query.bind(pool) as (...args: unknown[]) => Promise<unknown>;
+  const runWithRetry = async (...args: unknown[]) => {
+    try {
+      return await run(...args);
+    } catch (error) {
+      if (!isReadStatement(args[0]) || !isConnectionLost(error)) throw error;
+      return run(...args);
+    }
+  };
+  Object.assign(pool, { query: runWithRetry });
 
   return drizzle(pool);
 }
 
 let _db: ReturnType<typeof createDb> | null = null;
 // Raw pool handle, kept only for closeDb() on graceful shutdown.
-let _pool: mysql.Pool | null = null;
+let _pool: pg.Pool | null = null;
 
 // Lazily create the drizzle instance so local tooling can run without a DB.
 export async function getDb() {
@@ -76,16 +76,17 @@ export async function closeDb(): Promise<void> {
 }
 
 function getAffectedRows(result: unknown): number {
+  // node-postgres reports UPDATE/DELETE matches on rowCount.
   const header = Array.isArray(result) ? result[0] : result;
-  const affectedRows = (header as { affectedRows?: unknown } | null)?.affectedRows;
-  return typeof affectedRows === "number" ? affectedRows : 0;
+  const rowCount = (header as { rowCount?: unknown } | null)?.rowCount;
+  return typeof rowCount === "number" ? rowCount : 0;
 }
 
 function isDuplicateEntryError(error: unknown): boolean {
   let current: unknown = error;
   for (let depth = 0; depth < 4 && current && typeof current === "object"; depth++) {
-    const candidate = current as { code?: unknown; errno?: unknown; cause?: unknown };
-    if (candidate.code === "ER_DUP_ENTRY" || candidate.errno === 1062) return true;
+    const candidate = current as { code?: unknown; cause?: unknown };
+    if (candidate.code === "23505") return true;
     current = candidate.cause;
   }
   return false;
@@ -163,7 +164,8 @@ export async function upsertUser(user: InsertUser): Promise<void> {
   }
 
   try {
-    await db.insert(users).values(values).onDuplicateKeyUpdate({
+    await db.insert(users).values(values).onConflictDoUpdate({
+      target: users.openId,
       set: updateSet,
     });
   } catch (error) {
