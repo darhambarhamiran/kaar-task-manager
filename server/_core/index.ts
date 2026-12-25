@@ -9,12 +9,14 @@ import { appRouter } from "../routers";
 import { closeDb } from "../db";
 import { createContext } from "./context";
 import { serveStatic, setupVite } from "./vite";
+import { assertStartupEnv } from "./env";
 
 // Failsafe: if closing in-flight requests or pool connections hangs,
 // the process still leaves so the platform restarts it promptly.
 const SHUTDOWN_GRACE_MS = 10_000;
 
 async function startServer() {
+  assertStartupEnv();
   const app = express();
   const server = createServer(app);
   // The app exchanges only small JSON payloads (a task is at most ~10 KB);
