@@ -2,6 +2,7 @@ import "dotenv/config";
 import express from "express";
 import { createServer } from "http";
 import { createExpressMiddleware } from "@trpc/server/adapters/express";
+import { originGuard } from "./originGuard";
 import { registerOAuthRoutes } from "./oauth";
 import { registerLocalAuthRoutes } from "./localAuth";
 import { publicPlatformScript } from "./publicConfig";
@@ -23,6 +24,9 @@ async function startServer() {
   // a tight limit bounds request cost instead of accepting 50 MB bodies.
   app.use(express.json({ limit: "1mb" }));
   app.use(express.urlencoded({ limit: "1mb", extended: true }));
+  // CSRF defense: state-changing requests must be same-origin (Origin header
+  // against X-Forwarded-Host/Host). Non-browser clients send no Origin and pass.
+  app.use(originGuard);
   // Minimal safe headers. The Preview runs inside a cross-site iframe, so
   // framing headers (X-Frame-Options / frame-ancestors) must stay permissive.
   app.use((_req, res, next) => {
