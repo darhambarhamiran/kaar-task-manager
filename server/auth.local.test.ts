@@ -3,6 +3,7 @@ import { jwtVerify } from "jose";
 import type { AddressInfo } from "net";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { COOKIE_NAME } from "../shared/const";
+import { sdk } from "./_core/sdk";
 import {
   hashPassword,
   loginSchema,
@@ -176,6 +177,14 @@ describe("login", () => {
     // An empty MANUS_PROJECT_ID matches, so standalone runs need no Manus env.
     expect(payload.appId).toBe("");
     expect(vi.mocked(db.getUserByEmailForLocalLogin)).toHaveBeenCalledWith("rooya@example.com");
+
+    // Full-chain regression (the live E2E once caught this): the minted cookie
+    // must pass verifySession even with no MANUS_PROJECT_ID configured.
+    const identity = await sdk.verifySession(token);
+    expect(identity).toMatchObject({ openId: "local_abc123", appId: "", name: "رویا" });
+    // The same token must NOT verify against a deployment with a project id.
+    vi.stubEnv("MANUS_PROJECT_ID", "project-42");
+    expect(await sdk.verifySession(token)).toBeNull();
   });
 
   it("answers the same 401 for unknown address and wrong password", async () => {

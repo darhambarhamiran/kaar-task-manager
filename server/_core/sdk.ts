@@ -482,9 +482,13 @@ export class SDKServer {
       });
       const { openId, appId, name } = payload as Record<string, unknown>;
 
+      // appId must equal this deployment's project id. It may legitimately be
+      // an empty string when no platform project is configured (standalone
+      // email sign-in on a personal machine or ordinary hosting): the equality
+      // check alone still rejects tokens minted for any other deployment.
       if (
         !isNonEmptyString(openId) ||
-        (!isNonEmptyString(appId) || appId !== ENV.appId) ||
+        appId !== ENV.appId ||
         typeof name !== "string"
       ) {
         console.warn("[Auth] Session payload missing required fields");
