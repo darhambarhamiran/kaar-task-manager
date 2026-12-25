@@ -1,5 +1,5 @@
-import type { Pool } from "mysql2/promise";
-import { drizzle } from "drizzle-orm/mysql2";
+import type { Pool } from "pg";
+import { drizzle } from "drizzle-orm/node-postgres";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { TrpcContext } from "./_core/context";
 import { getDb } from "./db";
@@ -7,7 +7,8 @@ import { appRouter } from "./routers";
 
 // Characterization tests for the tRPC API surface: who may call what, which
 // error codes reach the client, and which messages are shown today. They run
-// database-free by faking the mysql2 pool behind the real drizzle instance.
+// database-free by faking the node-postgres pool behind the real drizzle
+// instance.
 vi.mock("./db", async importOriginal => {
   const actual = await importOriginal<typeof import("./db")>();
   return { ...actual, getDb: vi.fn() };
@@ -15,20 +16,23 @@ vi.mock("./db", async importOriginal => {
 
 const mockedGetDb = vi.mocked(getDb);
 
-// Same canned format as tasks.characterization.test.ts: mysql2 promise tuple
-// `[result, fields]` with rows as value arrays for SELECT.
-function makeFakeDb(initialCanned: unknown) {
-  const state: { canned: unknown; sql: string; params: unknown[] } = {
+// Same canned format as tasks.characterization.test.ts: node-postgres
+// QueryResult objects — drizzle queries with `rowMode: "array"`, so SELECT/
+// RETURNING rows are positional value arrays; UPDATE/DELETE carry `rowCount`.
+type Canned = { rows?: unknown[][]; rowCount?: number };
+
+function makeFakeDb(initialCanned: Canned) {
+  const state: { canned: Canned; sql: string; params: unknown[] } = {
     canned: initialCanned,
     sql: "",
     params: [],
   };
-  const record = vi.fn(async (opts: { sql: string }, params?: unknown[]) => {
-    state.sql = opts.sql;
-    state.params = params ?? [];
-    return [state.canned, []];
+  const record = vi.fn(async (opts: string | { text?: string; sql?: string; values?: unknown[] }, params?: unknown[]) => {
+    state.sql = typeof opts === "string" ? opts : (opts?.text ?? opts?.sql ?? "");
+    state.params = params ?? opts?.values ?? [];
+    return { rows: [], rowCount: 0, ...state.canned };
   });
-  const pool = { query: record, execute: record } as unknown as Pool;
+  const pool = { query: record } as unknown as Pool;
   return { db: drizzle(pool), state };
 }
 
@@ -85,9 +89,21 @@ describe("signed-out access is rejected before any task operation", () => {
 
 describe("signed-in task calls through the API", () => {
   it("list returns the database rows to the owner", async () => {
-    const { db } = makeFakeDb([
-      [11, 7, "کار اول", null, "2026-12-25", "high", "todo", "2026-12-20 10:00:00", "2026-12-21 11:00:00"],
-    ]);
+    const { db } = makeFakeDb({
+      rows: [
+        [
+          11,
+          7,
+          "کار اول",
+          null,
+          new Date("2026-12-25T00:00:00.000Z"),
+          "high",
+          "todo",
+          new Date("2026-12-20T10:00:00.000Z"),
+          new Date("2026-12-21T11:00:00.000Z"),
+        ],
+      ],
+    });
     mockedGetDb.mockResolvedValue(db);
 
     const caller = appRouter.createCaller(contextFor(signedInUser));
@@ -98,7 +114,7 @@ describe("signed-in task calls through the API", () => {
   });
 
   it("create returns the new task id", async () => {
-    const { db } = makeFakeDb({ insertId: 42, affectedRows: 1 });
+    const { db } = makeFakeDb({ rows: [[42]] });
     mockedGetDb.mockResolvedValue(db);
 
     const caller = appRouter.createCaller(contextFor(signedInUser));
@@ -106,7 +122,7 @@ describe("signed-in task calls through the API", () => {
   });
 
   it("update and delete answer success:true", async () => {
-    const { db } = makeFakeDb({ affectedRows: 1, changedRows: 1 });
+    const { db } = makeFakeDb({ rowCount: 1 });
     mockedGetDb.mockResolvedValue(db);
 
     const caller = appRouter.createCaller(contextFor(signedInUser));
@@ -128,7 +144,7 @@ describe("signed-in task calls through the API", () => {
 describe("invalid input is rejected by the API layer", () => {
   beforeEach(() => {
     // Validation must fail before any database call happens.
-    const { db } = makeFakeDb({ insertId: 1, affectedRows: 1 });
+    const { db } = makeFakeDb({ rows: [[1]] });
     mockedGetDb.mockResolvedValue(db);
   });
 
